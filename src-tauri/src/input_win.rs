@@ -1,0 +1,446 @@
+//! Platform integration for global hotkey hooks (including standalone modifier keys like Right Alt),
+//! clipboard backup/restore, selected-text capture (Edit Mode), auto-paste, and active window title.
+
+use arboard::Clipboard;
+use std::time::Duration;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HotkeyEvent {
+    /// Start recording (Push-to-Talk key down).
+    PressStart,
+    /// Stop and commit recording (Push-to-Talk key up).
+    PressStop,
+    /// Double-tap toggled hands-free mode on.
+    HandsFreeStart,
+    /// Stop hands-free recording.
+    HandsFreeStop,
+    /// Cancel active recording (Escape pressed).
+    Cancel,
+}
+
+/// Captures the currently selected text in the active app by backing up the clipboard,
+/// clearing it, sending Ctrl+C, waiting briefly, and reading back any newly copied text.
+/// Returns `(selected_text, original_clipboard_text)`.
+pub fn capture_selected_text(edit_mode_enabled: bool) -> (Option<String>, Option<String>) {
+    let original = read_clipboard_text();
+    if !edit_mode_enabled {
+        return (None, original);
+    }
+
+    // Clear clipboard to reliably detect whether Ctrl+C copied something new.
+    set_clipboard_text("");
+    send_ctrl_key('C');
+    std::thread::sleep(Duration::from_millis(120));
+
+    let copied = read_clipboard_text()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    // Restore original clipboard immediately if nothing was selected.
+    if copied.is_none() {
+        if let Some(ref orig) = original {
+            set_clipboard_text(orig);
+        }
+    }
+
+    // Cap selected text length for safety (AquaVoice Edit Mode cap style).
+    let selected = copied.filter(|s| s.chars().count() <= 12_000);
+    (selected, original)
+}
+
+/// Pastes `text` at the current cursor position via clipboard + Ctrl+V,
+/// optionally restoring the previous clipboard text afterwards.
+pub fn paste_text_into_active_window(
+    text: &str,
+    original_clipboard: Option<String>,
+    restore_clipboard: bool,
+) -> Result<(), String> {
+    if text.is_empty() {
+        if restore_clipboard {
+            if let Some(orig) = original_clipboard {
+                set_clipboard_text(&orig);
+            }
+        }
+        return Ok(());
+    }
+
+    let mut cb = Clipboard::new().map_err(|e| format!("クリップボードアクセス失敗: {e}"))?;
+    cb.set_text(text.to_string())
+        .map_err(|e| format!("クリップボード書き込み失敗: {e}"))?;
+
+    // Small settle delay so target app sees updated clipboard.
+    std::thread::sleep(Duration::from_millis(35));
+    send_ctrl_key('V');
+
+    if restore_clipboard {
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(260));
+            if let Some(orig) = original_clipboard {
+                set_clipboard_text(&orig);
+            }
+        });
+    }
+
+    Ok(())
+}
+
+pub fn read_clipboard_text() -> Option<String> {
+    Clipboard::new().ok()?.get_text().ok()
+}
+
+pub fn set_clipboard_text(text: &str) {
+    if let Ok(mut cb) = Clipboard::new() {
+        let _ = cb.set_text(text.to_string());
+    }
+}
+
+/// Returns the foreground window title (e.g. "Visual Studio Code", "Slack").
+#[cfg(windows)]
+pub fn get_active_window_title() -> Option<String> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW};
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return None;
+        }
+        let mut buf = [0u16; 512];
+        let len = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+        if len <= 0 {
+            return None;
+        }
+        let title = String::from_utf16_lossy(&buf[..len as usize]);
+        let trimmed = title.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn get_active_window_title() -> Option<String> {
+    None
+}
+
+#[cfg(windows)]
+fn send_ctrl_key(ch: char) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL,
+    };
+    let vk = ch.to_ascii_uppercase() as u16;
+    let make_key = |code: u16, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: code,
+                wScan: 0,
+                dwFlags: if up { KEYEVENTF_KEYUP } else { 0 },
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    let inputs = [
+        make_key(VK_CONTROL, false),
+        make_key(vk, false),
+        make_key(vk, true),
+        make_key(VK_CONTROL, true),
+    ];
+    unsafe {
+        SendInput(
+            inputs.len() as u32,
+            inputs.as_ptr(),
+            std::mem::size_of::<INPUT>() as i32,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn send_ctrl_key(_ch: char) {
+    // No-op on non-Windows hosts.
+}
+
+// =========================================================================
+// Global Low-Level Keyboard Hook (Windows)
+// =========================================================================
+
+#[cfg(windows)]
+mod win_hook {
+    use super::HotkeyEvent;
+    use std::sync::{Arc, Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_F13, VK_F14, VK_F15, VK_F16, VK_F17, VK_F18,
+        VK_F19, VK_F20, VK_F24, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_RCONTROL,
+        VK_RMENU, VK_RSHIFT, VK_SHIFT, VK_SPACE,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage,
+        UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP,
+        WM_SYSKEYDOWN, WM_SYSKEYUP,
+    };
+
+    #[derive(Clone, Debug)]
+    pub struct ParsedHotkey {
+        pub vk: u16,
+        pub need_ctrl: bool,
+        pub need_alt: bool,
+        pub need_shift: bool,
+        pub need_win: bool,
+    }
+
+    impl ParsedHotkey {
+        pub fn parse(spec: &str) -> Self {
+            let mut need_ctrl = false;
+            let mut need_alt = false;
+            let mut need_shift = false;
+            let mut need_win = false;
+            let mut vk = VK_RMENU;
+
+            for part in spec.split('+').map(|s| s.trim()) {
+                match part.to_ascii_lowercase().as_str() {
+                    "rightalt" | "ralt" | "rmenu" | "altgr" => vk = VK_RMENU,
+                    "leftalt" | "lalt" | "lmenu" => vk = VK_LMENU,
+                    "rightctrl" | "rctrl" | "rcontrol" => vk = VK_RCONTROL,
+                    "leftctrl" | "lctrl" | "lcontrol" => vk = VK_LCONTROL,
+                    "rightshift" | "rshift" => vk = VK_RSHIFT,
+                    "leftshift" | "lshift" => vk = VK_LSHIFT,
+                    "space" => vk = VK_SPACE,
+                    "f13" => vk = VK_F13,
+                    "f14" => vk = VK_F14,
+                    "f15" => vk = VK_F15,
+                    "f16" => vk = VK_F16,
+                    "f17" => vk = VK_F17,
+                    "f18" => vk = VK_F18,
+                    "f19" => vk = VK_F19,
+                    "f20" => vk = VK_F20,
+                    "f24" => vk = VK_F24,
+                    "ctrl" | "control" => need_ctrl = true,
+                    "alt" => need_alt = true,
+                    "shift" => need_shift = true,
+                    "win" | "meta" | "super" => need_win = true,
+                    _ => {}
+                }
+            }
+
+            Self {
+                vk,
+                need_ctrl,
+                need_alt,
+                need_shift,
+                need_win,
+            }
+        }
+
+        fn modifiers_match(&self) -> bool {
+            let pressed = |code: u16| unsafe { (GetAsyncKeyState(code as i32) as u16) & 0x8000 != 0 };
+            if self.need_ctrl && !pressed(VK_CONTROL) {
+                return false;
+            }
+            if self.need_alt && !pressed(VK_MENU) {
+                return false;
+            }
+            if self.need_shift && !pressed(VK_SHIFT) {
+                return false;
+            }
+            if self.need_win && !pressed(VK_LWIN) {
+                return false;
+            }
+            true
+        }
+    }
+
+    struct HookState {
+        hotkey: ParsedHotkey,
+        double_tap_enabled: bool,
+        push_to_talk_enabled: bool,
+        key_held: bool,
+        hands_free_active: bool,
+        last_tap_up: Option<Instant>,
+        last_tap_down: Option<Instant>,
+        callback: Arc<dyn Fn(HotkeyEvent) + Send + Sync + 'static>,
+    }
+
+    static HOOK_STATE: OnceLock<Mutex<HookState>> = OnceLock::new();
+
+    unsafe extern "system" fn low_level_keyboard_proc(
+        n_code: i32,
+        w_param: WPARAM,
+        l_param: LPARAM,
+    ) -> LRESULT {
+        if n_code >= 0 {
+            let info = &*(l_param as *const KBDLLHOOKSTRUCT);
+            let vk = info.vkCode as u16;
+            let is_down = w_param as u32 == WM_KEYDOWN || w_param as u32 == WM_SYSKEYDOWN;
+            let is_up = w_param as u32 == WM_KEYUP || w_param as u32 == WM_SYSKEYUP;
+
+            if let Some(mutex) = HOOK_STATE.get() {
+                let event_to_emit = {
+                    let mut st = mutex.lock().unwrap();
+                    let mut out = None;
+
+                    if is_down && vk == VK_ESCAPE && (st.key_held || st.hands_free_active) {
+                        st.key_held = false;
+                        st.hands_free_active = false;
+                        out = Some(HotkeyEvent::Cancel);
+                    } else if vk == st.hotkey.vk {
+                        if is_down && !st.key_held && st.hotkey.modifiers_match() {
+                            st.key_held = true;
+                            let now = Instant::now();
+                            if st.hands_free_active {
+                                st.hands_free_active = false;
+                                st.last_tap_up = None;
+                                out = Some(HotkeyEvent::HandsFreeStop);
+                            } else if st.double_tap_enabled
+                                && st
+                                    .last_tap_up
+                                    .map(|t| now.duration_since(t) < Duration::from_millis(320))
+                                    .unwrap_or(false)
+                            {
+                                st.hands_free_active = true;
+                                st.last_tap_up = None;
+                                out = Some(HotkeyEvent::HandsFreeStart);
+                            } else if st.push_to_talk_enabled {
+                                st.last_tap_down = Some(now);
+                                out = Some(HotkeyEvent::PressStart);
+                            } else {
+                                // Toggle mode when Push-to-Talk is disabled
+                                st.hands_free_active = true;
+                                out = Some(HotkeyEvent::HandsFreeStart);
+                            }
+                        } else if is_up && st.key_held {
+                            st.key_held = false;
+                            let now = Instant::now();
+                            let was_short_tap = st
+                                .last_tap_down
+                                .map(|t| now.duration_since(t) < Duration::from_millis(280))
+                                .unwrap_or(false);
+                            if !st.hands_free_active && st.push_to_talk_enabled {
+                                if was_short_tap && st.double_tap_enabled {
+                                    st.last_tap_up = Some(now);
+                                }
+                                out = Some(HotkeyEvent::PressStop);
+                            }
+                        }
+                    }
+
+                    (out, Arc::clone(&st.callback))
+                };
+
+                if let Some(ev) = event_to_emit.0 {
+                    let cb = event_to_emit.1;
+                    cb(ev);
+                }
+            }
+        }
+
+        CallNextHookEx(std::ptr::null_mut(), n_code, w_param, l_param)
+    }
+
+    pub fn install_hook(
+        hotkey_spec: String,
+        push_to_talk_enabled: bool,
+        double_tap_enabled: bool,
+        callback: Arc<dyn Fn(HotkeyEvent) + Send + Sync + 'static>,
+    ) {
+        let initial = HookState {
+            hotkey: ParsedHotkey::parse(&hotkey_spec),
+            double_tap_enabled,
+            push_to_talk_enabled,
+            key_held: false,
+            hands_free_active: false,
+            last_tap_up: None,
+            last_tap_down: None,
+            callback,
+        };
+        let _ = HOOK_STATE.set(Mutex::new(initial));
+
+        std::thread::Builder::new()
+            .name("aquagemini-win-hotkey-hook".to_string())
+            .spawn(|| unsafe {
+                let h_instance = GetModuleHandleW(std::ptr::null());
+                let hook = SetWindowsHookExW(
+                    WH_KEYBOARD_LL,
+                    Some(low_level_keyboard_proc),
+                    h_instance,
+                    0,
+                );
+                if hook.is_null() {
+                    eprintln!("[AquaGemini] Failed to install WH_KEYBOARD_LL hook.");
+                    return;
+                }
+                let mut msg: MSG = std::mem::zeroed();
+                while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+                UnhookWindowsHookEx(hook);
+            })
+            .ok();
+    }
+
+    pub fn update_hook_config(
+        hotkey_spec: &str,
+        push_to_talk_enabled: bool,
+        double_tap_enabled: bool,
+    ) {
+        if let Some(mutex) = HOOK_STATE.get() {
+            let mut st = mutex.lock().unwrap();
+            st.hotkey = ParsedHotkey::parse(hotkey_spec);
+            st.push_to_talk_enabled = push_to_talk_enabled;
+            st.double_tap_enabled = double_tap_enabled;
+            st.key_held = false;
+            st.hands_free_active = false;
+        }
+    }
+
+    pub fn reset_hook_session_flags() {
+        if let Some(mutex) = HOOK_STATE.get() {
+            let mut st = mutex.lock().unwrap();
+            st.key_held = false;
+            st.hands_free_active = false;
+        }
+    }
+}
+
+pub fn install_global_hotkey<F>(
+    hotkey_spec: String,
+    push_to_talk_enabled: bool,
+    double_tap_enabled: bool,
+    callback: F,
+) where
+    F: Fn(HotkeyEvent) + Send + Sync + 'static,
+{
+    #[cfg(windows)]
+    win_hook::install_hook(
+        hotkey_spec,
+        push_to_talk_enabled,
+        double_tap_enabled,
+        std::sync::Arc::new(callback),
+    );
+    #[cfg(not(windows))]
+    {
+        let _ = (hotkey_spec, push_to_talk_enabled, double_tap_enabled, callback);
+    }
+}
+
+pub fn update_global_hotkey_config(
+    hotkey_spec: &str,
+    push_to_talk_enabled: bool,
+    double_tap_enabled: bool,
+) {
+    #[cfg(windows)]
+    win_hook::update_hook_config(hotkey_spec, push_to_talk_enabled, double_tap_enabled);
+    #[cfg(not(windows))]
+    {
+        let _ = (hotkey_spec, push_to_talk_enabled, double_tap_enabled);
+    }
+}
+
+pub fn reset_hotkey_session_flags() {
+    #[cfg(windows)]
+    win_hook::reset_hook_session_flags();
+}

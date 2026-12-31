@@ -1,0 +1,233 @@
+import { useEffect, useState } from "react";
+import { api } from "./api";
+import {
+  BookIcon,
+  HistoryIcon,
+  HomeIcon,
+  SettingsIcon,
+  WaveIcon,
+} from "./components/Icons";
+import { DictionaryScreen } from "./screens/DictionaryScreen";
+import { HistoryScreen } from "./screens/HistoryScreen";
+import { HomeScreen } from "./screens/HomeScreen";
+import { SettingsScreen } from "./screens/SettingsScreen";
+import type {
+  AppSettings,
+  OverlaySnapshot,
+  TranscriptionHistoryItem,
+} from "./types";
+
+type Tab = "home" | "dictionary" | "history" | "settings";
+
+const DEFAULT_SETTINGS: AppSettings = {
+  apiKey: "",
+  mode: "SMART",
+  languageCode: "ja-JP",
+  customVocabulary: [],
+  replacements: [],
+  realtimeMode: false,
+  pushToTalkEnabled: true,
+  doubleTapHandsfree: true,
+  editModeEnabled: true,
+  hotkey: "RightAlt",
+  microphoneName: null,
+  overlayPosition: "BOTTOM_CENTER",
+  showIdleIndicator: false,
+  autoPaste: true,
+  restoreClipboard: true,
+  soundFeedback: false,
+  silenceThreshold: 0.008,
+};
+
+const DEFAULT_SNAPSHOT: OverlaySnapshot = {
+  phase: "IDLE",
+  isEditMode: false,
+  selectedChars: 0,
+  isLive: false,
+  handsFree: false,
+  level: 0,
+  previewFinal: "",
+  previewInterim: "",
+  statusMessage: "",
+  targetApp: null,
+};
+
+export function App() {
+  const [tab, setTab] = useState<Tab>("home");
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [history, setHistory] = useState<TranscriptionHistoryItem[]>([]);
+  const [snapshot, setSnapshot] = useState<OverlaySnapshot>(DEFAULT_SNAPSHOT);
+  const [padText, setPadText] = useState("");
+  const [toast, setToast] = useState<string | null>(null);
+
+  const notify = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((prev) => (prev === msg ? null : prev));
+    }, 2400);
+  };
+
+  useEffect(() => {
+    api.getSettings().then(setSettings).catch(() => {});
+    api.getHistory().then(setHistory).catch(() => {});
+    api.getOverlaySnapshot().then(setSnapshot).catch(() => {});
+
+    let unState: (() => void) | undefined;
+    let unTranscript: (() => void) | undefined;
+
+    api.onState((snap) => setSnapshot(snap)).then((fn) => (unState = fn));
+    api
+      .onTranscript((payload) => {
+        api.getHistory().then(setHistory).catch(() => {});
+        if (!payload.pasteOnFinish) {
+          setPadText(payload.text);
+          notify(payload.isEditMode ? "編集結果を反映しました" : "文字起こし完了");
+        }
+      })
+      .then((fn) => (unTranscript = fn));
+
+    return () => {
+      unState?.();
+      unTranscript?.();
+    };
+  }, []);
+
+  const updateSettings = async (patch: Partial<AppSettings>) => {
+    const next: AppSettings = { ...settings, ...patch };
+    setSettings(next);
+    try {
+      const saved = await api.saveSettings(next);
+      setSettings(saved);
+    } catch (e) {
+      notify(`設定の保存に失敗しました: ${String(e)}`);
+    }
+  };
+
+  const handleAddTerm = async (term: string) => {
+    const list = await api.addVocabularyTerm(term);
+    setSettings((prev) => ({ ...prev, customVocabulary: list }));
+  };
+
+  const handleRemoveTerm = async (term: string) => {
+    const list = await api.removeVocabularyTerm(term);
+    setSettings((prev) => ({ ...prev, customVocabulary: list }));
+  };
+
+  const handleAddRule = async (from: string, to: string) => {
+    const rules = await api.addReplacementRule(from, to);
+    setSettings((prev) => ({ ...prev, replacements: rules }));
+  };
+
+  const handleRemoveRule = async (id: string) => {
+    const rules = await api.removeReplacementRule(id);
+    setSettings((prev) => ({ ...prev, replacements: rules }));
+  };
+
+  const handleDeleteHistory = async (id: string) => {
+    const items = await api.deleteHistoryItem(id);
+    setHistory(items);
+  };
+
+  const handleClearHistory = async () => {
+    await api.clearHistory();
+    setHistory([]);
+    notify("履歴を削除しました");
+  };
+
+  const hasApiKey = settings.apiKey.trim().length > 0;
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="brand-mark">
+            <WaveIcon size={18} />
+          </div>
+          <div className="brand-text">
+            <span className="brand-name">AquaGemini</span>
+            <span className="brand-sub">Windows · Gemini</span>
+          </div>
+        </div>
+
+        <nav className="nav-list">
+          <button
+            className={`nav-item ${tab === "home" ? "active" : ""}`}
+            onClick={() => setTab("home")}
+          >
+            <HomeIcon />
+            ホーム
+          </button>
+          <button
+            className={`nav-item ${tab === "dictionary" ? "active" : ""}`}
+            onClick={() => setTab("dictionary")}
+          >
+            <BookIcon />
+            辞書・置換
+          </button>
+          <button
+            className={`nav-item ${tab === "history" ? "active" : ""}`}
+            onClick={() => setTab("history")}
+          >
+            <HistoryIcon />
+            履歴
+          </button>
+          <button
+            className={`nav-item ${tab === "settings" ? "active" : ""}`}
+            onClick={() => setTab("settings")}
+          >
+            <SettingsIcon />
+            設定
+          </button>
+        </nav>
+
+        <div className="sidebar-footer">
+          <span>
+            <span className={`status-dot ${hasApiKey ? "" : "warn"}`} />
+            {hasApiKey ? "準備完了" : "APIキー未設定"}
+          </span>
+          <span>v0.1.0</span>
+        </div>
+      </aside>
+
+      <main className="main-content">
+        {tab === "home" && (
+          <HomeScreen
+            settings={settings}
+            snapshot={snapshot}
+            padText={padText}
+            onPadTextChange={setPadText}
+            onUpdateSettings={updateSettings}
+            onNavigateSettings={() => setTab("settings")}
+            onNotify={notify}
+          />
+        )}
+        {tab === "dictionary" && (
+          <DictionaryScreen
+            settings={settings}
+            onAddTerm={handleAddTerm}
+            onRemoveTerm={handleRemoveTerm}
+            onAddRule={handleAddRule}
+            onRemoveRule={handleRemoveRule}
+          />
+        )}
+        {tab === "history" && (
+          <HistoryScreen
+            history={history}
+            onDeleteItem={handleDeleteHistory}
+            onClearAll={handleClearHistory}
+            onNotify={notify}
+          />
+        )}
+        {tab === "settings" && (
+          <SettingsScreen
+            settings={settings}
+            onUpdateSettings={updateSettings}
+            onNotify={notify}
+          />
+        )}
+      </main>
+
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}

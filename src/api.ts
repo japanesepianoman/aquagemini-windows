@@ -6,6 +6,8 @@ import type {
   ReplacementRule,
   TranscriptEventPayload,
   TranscriptionHistoryItem,
+  UpdateCheckResult,
+  UpdateProgressPayload,
 } from "./types";
 
 export const api = {
@@ -40,6 +42,9 @@ export const api = {
   cancelRecording: () => invoke<void>("cancel_recording"),
   copyText: (text: string) => invoke<void>("copy_text", { text }),
   previewOverlay: () => invoke<void>("preview_overlay"),
+  checkForUpdates: () => invoke<UpdateCheckResult>("check_for_updates"),
+  downloadAndInstallUpdate: (url: string, fileName: string) =>
+    invoke<void>("download_and_install_update", { url, fileName }),
 
   onState: (cb: (snapshot: OverlaySnapshot) => void): Promise<UnlistenFn> =>
     listen<OverlaySnapshot>("aquagemini://state", (e) => cb(e.payload)),
@@ -49,6 +54,12 @@ export const api = {
     cb: (payload: TranscriptEventPayload) => void
   ): Promise<UnlistenFn> =>
     listen<TranscriptEventPayload>("aquagemini://transcript", (e) =>
+      cb(e.payload)
+    ),
+  onUpdateProgress: (
+    cb: (payload: UpdateProgressPayload) => void
+  ): Promise<UnlistenFn> =>
+    listen<UpdateProgressPayload>("aquagemini://update-progress", (e) =>
       cb(e.payload)
     ),
 };

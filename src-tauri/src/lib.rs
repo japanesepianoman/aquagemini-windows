@@ -4,6 +4,7 @@ mod input_win;
 mod state;
 mod storage;
 mod tray;
+mod updater;
 
 use input_win::{install_global_hotkey, update_global_hotkey_config, HotkeyEvent};
 use state::{
@@ -199,6 +200,23 @@ fn preview_overlay(app: AppHandle, state: State<'_, Arc<AppState>>) {
     });
 }
 
+#[tauri::command]
+async fn check_for_updates(
+    state: State<'_, Arc<AppState>>,
+) -> Result<updater::UpdateCheckResult, String> {
+    updater::check_for_updates(&state.http_client).await
+}
+
+#[tauri::command]
+async fn download_and_install_update(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    url: String,
+    file_name: String,
+) -> Result<(), String> {
+    updater::download_and_install_update(&app, &state.http_client, url, file_name).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app_state = Arc::new(AppState::new());
@@ -262,6 +280,8 @@ pub fn run() {
             cancel_recording,
             copy_text,
             preview_overlay,
+            check_for_updates,
+            download_and_install_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running AquaGemini");

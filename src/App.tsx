@@ -15,6 +15,7 @@ import type {
   AppSettings,
   OverlaySnapshot,
   TranscriptionHistoryItem,
+  UpdateCheckResult,
 } from "./types";
 
 type Tab = "home" | "dictionary" | "history" | "settings";
@@ -59,18 +60,43 @@ export function App() {
   const [snapshot, setSnapshot] = useState<OverlaySnapshot>(DEFAULT_SNAPSHOT);
   const [padText, setPadText] = useState("");
   const [toast, setToast] = useState<string | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
 
   const notify = (msg: string) => {
     setToast(msg);
     window.setTimeout(() => {
       setToast((prev) => (prev === msg ? null : prev));
-    }, 2400);
+    }, 2600);
+  };
+
+  const runUpdateCheck = async (silent: boolean) => {
+    setCheckingUpdate(true);
+    try {
+      const res = await api.checkForUpdates();
+      setUpdateInfo(res);
+      if (!silent) {
+        notify(
+          res.hasUpdate && res.latestVersion
+            ? `新しいバージョン v${res.latestVersion} が見つかりました`
+            : "最新バージョンを利用中です"
+        );
+      }
+    } catch (e) {
+      if (!silent) {
+        notify(`更新確認に失敗しました: ${String(e)}`);
+      }
+    } finally {
+      setCheckingUpdate(false);
+    }
   };
 
   useEffect(() => {
     api.getSettings().then(setSettings).catch(() => {});
     api.getHistory().then(setHistory).catch(() => {});
     api.getOverlaySnapshot().then(setSnapshot).catch(() => {});
+    // Background update check on startup
+    runUpdateCheck(true);
 
     let unState: (() => void) | undefined;
     let unTranscript: (() => void) | undefined;
@@ -135,6 +161,7 @@ export function App() {
   };
 
   const hasApiKey = settings.apiKey.trim().length > 0;
+  const hasUpdate = updateInfo?.hasUpdate ?? false;
 
   return (
     <div className="app-shell">
@@ -176,7 +203,15 @@ export function App() {
             onClick={() => setTab("settings")}
           >
             <SettingsIcon />
-            設定
+            <span style={{ flex: 1 }}>設定</span>
+            {hasUpdate && (
+              <span
+                className="badge aqua"
+                style={{ padding: "1px 6px", fontSize: 10 }}
+              >
+                更新
+              </span>
+            )}
           </button>
         </nav>
 
@@ -185,7 +220,20 @@ export function App() {
             <span className={`status-dot ${hasApiKey ? "" : "warn"}`} />
             {hasApiKey ? "準備完了" : "APIキー未設定"}
           </span>
-          <span>v0.1.1</span>
+          <button
+            onClick={() => setTab("settings")}
+            style={{
+              background: "none",
+              border: "none",
+              color: hasUpdate ? "var(--aqua)" : "var(--text-muted)",
+              fontSize: 11,
+              fontWeight: hasUpdate ? 700 : 400,
+              cursor: "pointer",
+            }}
+            title="アップデートと更新履歴を確認"
+          >
+            v{updateInfo?.currentVersion ?? "0.1.2"}
+          </button>
         </div>
       </aside>
 
@@ -221,6 +269,9 @@ export function App() {
         {tab === "settings" && (
           <SettingsScreen
             settings={settings}
+            updateInfo={updateInfo}
+            checkingUpdate={checkingUpdate}
+            onCheckUpdates={() => runUpdateCheck(false)}
             onUpdateSettings={updateSettings}
             onNotify={notify}
           />

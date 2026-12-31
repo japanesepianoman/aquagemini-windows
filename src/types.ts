@@ -60,6 +60,34 @@ export interface TranscriptEventPayload {
   pasteOnFinish: boolean;
 }
 
+export interface ReleaseInfo {
+  tagName: string;
+  version: string;
+  name: string;
+  body: string;
+  publishedAt: string;
+  htmlUrl: string;
+  installerUrl: string | null;
+  installerName: string | null;
+  installerSize: number | null;
+  isNewer: boolean;
+}
+
+export interface UpdateCheckResult {
+  currentVersion: string;
+  latestVersion: string | null;
+  hasUpdate: boolean;
+  latest: ReleaseInfo | null;
+  releases: ReleaseInfo[];
+}
+
+export interface UpdateProgressPayload {
+  downloaded: number;
+  total: number | null;
+  percent: number | null;
+  status: string;
+}
+
 export const HOTKEY_PRESETS = [
   { value: "RightAlt", label: "右 Alt（AquaVoice 標準）" },
   { value: "RightCtrl", label: "右 Ctrl" },

@@ -185,7 +185,7 @@ export function App() {
             <span className={`status-dot ${hasApiKey ? "" : "warn"}`} />
             {hasApiKey ? "準備完了" : "APIキー未設定"}
           </span>
-          <span>v0.1.0</span>
+          <span>v0.1.1</span>
         </div>
       </aside>
 

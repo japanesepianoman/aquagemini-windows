@@ -179,8 +179,8 @@ mod win_hook {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage,
-        UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP,
-        WM_SYSKEYDOWN, WM_SYSKEYUP,
+        UnhookWindowsHookEx, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, WH_KEYBOARD_LL, WM_KEYDOWN,
+        WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
     };
 
     #[derive(Clone, Debug)]
@@ -273,46 +273,60 @@ mod win_hook {
     ) -> LRESULT {
         if n_code >= 0 {
             let info = &*(l_param as *const KBDLLHOOKSTRUCT);
+            // Ignore synthetic keystrokes emitted by SendInput (e.g. Ctrl+C / Ctrl+V).
+            if (info.flags & LLKHF_INJECTED) != 0 {
+                return CallNextHookEx(std::ptr::null_mut(), n_code, w_param, l_param);
+            }
+
             let vk = info.vkCode as u16;
             let is_down = w_param as u32 == WM_KEYDOWN || w_param as u32 == WM_SYSKEYDOWN;
             let is_up = w_param as u32 == WM_KEYUP || w_param as u32 == WM_SYSKEYUP;
 
             if let Some(mutex) = HOOK_STATE.get() {
-                let event_to_emit = {
+                let (event_to_emit, cb, consume) = {
                     let mut st = mutex.lock().unwrap();
                     let mut out = None;
+                    let mut consume = false;
 
                     if is_down && vk == VK_ESCAPE && (st.key_held || st.hands_free_active) {
                         st.key_held = false;
                         st.hands_free_active = false;
                         out = Some(HotkeyEvent::Cancel);
+                        consume = true;
                     } else if vk == st.hotkey.vk {
-                        if is_down && !st.key_held && st.hotkey.modifiers_match() {
-                            st.key_held = true;
-                            let now = Instant::now();
-                            if st.hands_free_active {
-                                st.hands_free_active = false;
-                                st.last_tap_up = None;
-                                out = Some(HotkeyEvent::HandsFreeStop);
-                            } else if st.double_tap_enabled
-                                && st
-                                    .last_tap_up
-                                    .map(|t| now.duration_since(t) < Duration::from_millis(320))
-                                    .unwrap_or(false)
-                            {
-                                st.hands_free_active = true;
-                                st.last_tap_up = None;
-                                out = Some(HotkeyEvent::HandsFreeStart);
-                            } else if st.push_to_talk_enabled {
-                                st.last_tap_down = Some(now);
-                                out = Some(HotkeyEvent::PressStart);
-                            } else {
-                                // Toggle mode when Push-to-Talk is disabled
-                                st.hands_free_active = true;
-                                out = Some(HotkeyEvent::HandsFreeStart);
+                        if is_down {
+                            if st.key_held {
+                                // Swallow auto-repeat keydown events so Space/key never leaks while held.
+                                consume = true;
+                            } else if st.hotkey.modifiers_match() {
+                                st.key_held = true;
+                                consume = true;
+                                let now = Instant::now();
+                                if st.hands_free_active {
+                                    st.hands_free_active = false;
+                                    st.last_tap_up = None;
+                                    out = Some(HotkeyEvent::HandsFreeStop);
+                                } else if st.double_tap_enabled
+                                    && st
+                                        .last_tap_up
+                                        .map(|t| now.duration_since(t) < Duration::from_millis(320))
+                                        .unwrap_or(false)
+                                {
+                                    st.hands_free_active = true;
+                                    st.last_tap_up = None;
+                                    out = Some(HotkeyEvent::HandsFreeStart);
+                                } else if st.push_to_talk_enabled {
+                                    st.last_tap_down = Some(now);
+                                    out = Some(HotkeyEvent::PressStart);
+                                } else {
+                                    // Toggle mode when Push-to-Talk is disabled
+                                    st.hands_free_active = true;
+                                    out = Some(HotkeyEvent::HandsFreeStart);
+                                }
                             }
                         } else if is_up && st.key_held {
                             st.key_held = false;
+                            consume = true;
                             let now = Instant::now();
                             let was_short_tap = st
                                 .last_tap_down
@@ -327,12 +341,16 @@ mod win_hook {
                         }
                     }
 
-                    (out, Arc::clone(&st.callback))
+                    (out, Arc::clone(&st.callback), consume)
                 };
 
-                if let Some(ev) = event_to_emit.0 {
-                    let cb = event_to_emit.1;
-                    cb(ev);
+                if let Some(ev) = event_to_emit {
+                    // Never block WH_KEYBOARD_LL with clipboard/audio work.
+                    std::thread::spawn(move || cb(ev));
+                }
+
+                if consume {
+                    return 1;
                 }
             }
         }

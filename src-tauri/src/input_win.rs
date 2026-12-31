@@ -18,8 +18,42 @@ pub enum HotkeyEvent {
     Cancel,
 }
 
+#[cfg(windows)]
+fn clipboard_sequence_number() -> u32 {
+    use windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber;
+    unsafe { GetClipboardSequenceNumber() }
+}
+
+#[cfg(not(windows))]
+fn clipboard_sequence_number() -> u32 {
+    0
+}
+
+#[cfg(windows)]
+fn any_non_ctrl_modifier_held() -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_RSHIFT, VK_RMENU, VK_RWIN,
+        VK_SHIFT,
+    };
+    let pressed = |code: u16| unsafe { (GetAsyncKeyState(code as i32) as u16) & 0x8000 != 0 };
+    pressed(VK_MENU)
+        || pressed(VK_LMENU)
+        || pressed(VK_RMENU)
+        || pressed(VK_SHIFT)
+        || pressed(VK_LSHIFT)
+        || pressed(VK_RSHIFT)
+        || pressed(VK_LWIN)
+        || pressed(VK_RWIN)
+}
+
+#[cfg(not(windows))]
+fn any_non_ctrl_modifier_held() -> bool {
+    false
+}
+
 /// Captures the currently selected text in the active app by backing up the clipboard,
-/// clearing it, sending Ctrl+C, waiting briefly, and reading back any newly copied text.
+/// sending Ctrl+C, and checking `GetClipboardSequenceNumber()` to guarantee a NEW copy
+/// actually occurred (preventing stale clipboard text from falsely triggering Edit Mode).
 /// Returns `(selected_text, original_clipboard_text)`.
 pub fn capture_selected_text(edit_mode_enabled: bool) -> (Option<String>, Option<String>) {
     let original = read_clipboard_text();
@@ -27,21 +61,24 @@ pub fn capture_selected_text(edit_mode_enabled: bool) -> (Option<String>, Option
         return (None, original);
     }
 
-    // Clear clipboard to reliably detect whether Ctrl+C copied something new.
-    set_clipboard_text("");
+    // Avoid sending Ctrl+C while Alt/Shift/Win are physically held (would turn into Ctrl+Alt+C etc.).
+    if any_non_ctrl_modifier_held() {
+        return (None, original);
+    }
+
+    let seq_before = clipboard_sequence_number();
     send_ctrl_key('C');
-    std::thread::sleep(Duration::from_millis(120));
+    std::thread::sleep(Duration::from_millis(75));
+    let seq_after = clipboard_sequence_number();
+
+    // Only treat as Edit Mode if Windows reports that the clipboard actually changed.
+    if seq_after == 0 || seq_after == seq_before {
+        return (None, original);
+    }
 
     let copied = read_clipboard_text()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
-
-    // Restore original clipboard immediately if nothing was selected.
-    if copied.is_none() {
-        if let Some(ref orig) = original {
-            set_clipboard_text(orig);
-        }
-    }
 
     // Cap selected text length for safety (AquaVoice Edit Mode cap style).
     let selected = copied.filter(|s| s.chars().count() <= 12_000);
@@ -347,7 +384,7 @@ mod win_hook {
         hands_free_active: bool,
         last_tap_up: Option<Instant>,
         last_tap_down: Option<Instant>,
-        callback: Arc<dyn Fn(HotkeyEvent) + Send + Sync + 'static>,
+        event_tx: std::sync::mpsc::Sender<HotkeyEvent>,
     }
 
     static HOOK_STATE: OnceLock<Mutex<HookState>> = OnceLock::new();
@@ -369,7 +406,7 @@ mod win_hook {
             let is_up = w_param as u32 == WM_KEYUP || w_param as u32 == WM_SYSKEYUP;
 
             if let Some(mutex) = HOOK_STATE.get() {
-                let (event_to_emit, cb, consume) = {
+                let (event_to_emit, tx, consume) = {
                     let mut st = mutex.lock().unwrap();
                     let mut out = None;
                     let mut consume = false;
@@ -427,12 +464,13 @@ mod win_hook {
                         }
                     }
 
-                    (out, Arc::clone(&st.callback), consume)
+                    (out, st.event_tx.clone(), consume)
                 };
 
                 if let Some(ev) = event_to_emit {
-                    // Never block WH_KEYBOARD_LL with clipboard/audio work.
-                    std::thread::spawn(move || cb(ev));
+                    // Non-blocking send preserves strict PressStart -> PressStop ordering
+                    // without ever stalling WH_KEYBOARD_LL.
+                    let _ = tx.send(ev);
                 }
 
                 if consume {
@@ -450,6 +488,17 @@ mod win_hook {
         double_tap_enabled: bool,
         callback: Arc<dyn Fn(HotkeyEvent) + Send + Sync + 'static>,
     ) {
+        let (event_tx, event_rx) = std::sync::mpsc::channel::<HotkeyEvent>();
+
+        std::thread::Builder::new()
+            .name("aquagemini-hotkey-worker".to_string())
+            .spawn(move || {
+                while let Ok(ev) = event_rx.recv() {
+                    callback(ev);
+                }
+            })
+            .ok();
+
         let initial = HookState {
             hotkey: ParsedHotkey::parse(&hotkey_spec),
             double_tap_enabled,
@@ -458,7 +507,7 @@ mod win_hook {
             hands_free_active: false,
             last_tap_up: None,
             last_tap_down: None,
-            callback,
+            event_tx,
         };
         let _ = HOOK_STATE.set(Mutex::new(initial));
 

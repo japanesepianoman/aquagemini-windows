@@ -254,7 +254,7 @@ export function SettingsScreen({
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <span className="card-title">アップデート・更新履歴</span>
             <span className="badge">
-              現在 v{updateInfo?.currentVersion ?? "0.1.3"}
+              現在 v{updateInfo?.currentVersion ?? "0.1.4"}
             </span>
             {updateInfo?.hasUpdate && updateInfo.latestVersion && (
               <span className="badge aqua">

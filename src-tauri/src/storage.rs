@@ -88,7 +88,7 @@ impl Default for AppSettings {
             replacements: Vec::new(),
             realtime_mode: false,
             push_to_talk_enabled: true,
-            double_tap_handsfree: true,
+            double_tap_handsfree: false,
             edit_mode_enabled: true,
             hotkey: "RightAlt".to_string(),
             microphone_name: None,

@@ -1,6 +1,7 @@
 mod audio;
 mod gemini;
 mod input_win;
+mod sound;
 mod state;
 mod storage;
 mod tray;
@@ -217,6 +218,16 @@ async fn download_and_install_update(
     updater::download_and_install_update(&app, &state.http_client, url, file_name).await
 }
 
+#[tauri::command]
+fn play_sound_cue(cue: String) {
+    match cue.as_str() {
+        "start" => sound::play_cue(sound::SoundCue::Start),
+        "stop" => sound::play_cue(sound::SoundCue::Stop),
+        "cancel" => sound::play_cue(sound::SoundCue::Cancel),
+        _ => {}
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app_state = Arc::new(AppState::new());
@@ -282,6 +293,7 @@ pub fn run() {
             preview_overlay,
             check_for_updates,
             download_and_install_update,
+            play_sound_cue,
         ])
         .run(tauri::generate_context!())
         .expect("error while running AquaGemini");

@@ -57,6 +57,8 @@ export function OverlayApp() {
 
   const pillClasses = [
     "overlay-pill",
+    snap.phase === "RECORDING" ? "recording" : "",
+    snap.phase === "DONE" ? "done" : "",
     snap.isEditMode ? "edit" : "",
     snap.phase === "ERROR" ? "error" : "",
     snap.phase === "IDLE" ? "idle" : "",

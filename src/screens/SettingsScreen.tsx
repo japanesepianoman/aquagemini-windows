@@ -31,6 +31,78 @@ function formatBytes(bytes: number | null): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function formatCapturedHotkey(e: KeyboardEvent): string | null {
+  if (e.code === "Escape") return null;
+
+  // Map standalone modifier keys by physical side (`code`).
+  const standaloneModMap: Record<string, string> = {
+    AltRight: "RightAlt",
+    AltLeft: "LeftAlt",
+    ControlRight: "RightCtrl",
+    ControlLeft: "LeftCtrl",
+    ShiftRight: "RightShift",
+    ShiftLeft: "LeftShift",
+    MetaRight: "RightWin",
+    MetaLeft: "LeftWin",
+  };
+  if (e.code in standaloneModMap) {
+    // Only return immediately for standalone modifiers when no other modifier is held.
+    const otherMod =
+      ((e.ctrlKey && !e.code.startsWith("Control")) ||
+        (e.altKey && !e.code.startsWith("Alt")) ||
+        (e.shiftKey && !e.code.startsWith("Shift")) ||
+        (e.metaKey && !e.code.startsWith("Meta")));
+    if (!otherMod) return standaloneModMap[e.code];
+    return "__MOD_PENDING__";
+  }
+
+  let mainKey: string | null = null;
+  if (e.code.startsWith("Key") && e.code.length === 4) {
+    mainKey = e.code.slice(3).toUpperCase();
+  } else if (e.code.startsWith("Digit") && e.code.length === 6) {
+    mainKey = e.code.slice(5);
+  } else if (/^F([1-9]|1[0-9]|2[0-4])$/.test(e.code)) {
+    mainKey = e.code;
+  } else {
+    const specialMap: Record<string, string> = {
+      Space: "Space",
+      Tab: "Tab",
+      CapsLock: "CapsLock",
+      Insert: "Insert",
+      Delete: "Delete",
+      Home: "Home",
+      End: "End",
+      PageUp: "PageUp",
+      PageDown: "PageDown",
+      Pause: "Pause",
+      ScrollLock: "ScrollLock",
+      PrintScreen: "PrintScreen",
+      Backquote: "Backquote",
+      Semicolon: "Semicolon",
+      Slash: "Slash",
+      BracketLeft: "BracketLeft",
+      Backslash: "Backslash",
+      BracketRight: "BracketRight",
+      Quote: "Quote",
+      Comma: "Comma",
+      Minus: "Minus",
+      Period: "Period",
+      Equal: "Equal",
+    };
+    mainKey = specialMap[e.code] ?? null;
+  }
+
+  if (!mainKey) return "__MOD_PENDING__";
+
+  const parts: string[] = [];
+  if (e.ctrlKey) parts.push("Ctrl");
+  if (e.altKey) parts.push("Alt");
+  if (e.shiftKey) parts.push("Shift");
+  if (e.metaKey) parts.push("Win");
+  parts.push(mainKey);
+  return parts.join("+");
+}
+
 export function SettingsScreen({
   settings,
   updateInfo,
@@ -45,6 +117,7 @@ export function SettingsScreen({
   const [installing, setInstalling] = useState(false);
   const [progress, setProgress] = useState<UpdateProgressPayload | null>(null);
   const [expandedTag, setExpandedTag] = useState<string | null>(null);
+  const [recordingHotkey, setRecordingHotkey] = useState(false);
 
   useEffect(() => {
     setApiKeyDraft(settings.apiKey);
@@ -59,6 +132,68 @@ export function SettingsScreen({
     api.onUpdateProgress((p) => setProgress(p)).then((fn) => (un = fn));
     return () => un?.();
   }, []);
+
+  useEffect(() => {
+    if (!recordingHotkey) return;
+    let pendingModifier: string | null = null;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (e.code === "Escape") {
+        setRecordingHotkey(false);
+        return;
+      }
+
+      const result = formatCapturedHotkey(e);
+      if (result === null) {
+        setRecordingHotkey(false);
+        return;
+      }
+      if (result === "__MOD_PENDING__") return;
+
+      // For single modifier keys (e.g. RightAlt), wait for keyup so Ctrl+Space combos work cleanly.
+      const isStandaloneMod = [
+        "RightAlt",
+        "LeftAlt",
+        "RightCtrl",
+        "LeftCtrl",
+        "RightShift",
+        "LeftShift",
+        "RightWin",
+        "LeftWin",
+      ].includes(result);
+
+      if (isStandaloneMod) {
+        pendingModifier = result;
+        return;
+      }
+
+      pendingModifier = null;
+      setRecordingHotkey(false);
+      onUpdateSettings({ hotkey: result });
+      onNotify(`ホットキーを ${result} に変更しました`);
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (!pendingModifier) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const chosen = pendingModifier;
+      pendingModifier = null;
+      setRecordingHotkey(false);
+      onUpdateSettings({ hotkey: chosen });
+      onNotify(`ホットキーを ${chosen} に変更しました`);
+    };
+
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keyup", onKeyUp, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("keyup", onKeyUp, true);
+    };
+  }, [recordingHotkey, onUpdateSettings, onNotify]);
 
   const handleSaveKey = async () => {
     await onUpdateSettings({ apiKey: apiKeyDraft.trim() });
@@ -119,7 +254,7 @@ export function SettingsScreen({
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <span className="card-title">アップデート・更新履歴</span>
             <span className="badge">
-              現在 v{updateInfo?.currentVersion ?? "0.1.2"}
+              現在 v{updateInfo?.currentVersion ?? "0.1.3"}
             </span>
             {updateInfo?.hasUpdate && updateInfo.latestVersion && (
               <span className="badge aqua">
@@ -327,17 +462,36 @@ export function SettingsScreen({
         <div className="grid-2" style={{ marginBottom: 12 }}>
           <div>
             <label className="label">起動ホットキー</label>
-            <select
-              className="select"
-              value={settings.hotkey}
-              onChange={(e) => onUpdateSettings({ hotkey: e.target.value })}
-            >
-              {HOTKEY_PRESETS.map((p) => (
-                <option key={p.value} value={p.value}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
+            <div style={{ display: "flex", gap: 6 }}>
+              <select
+                className="select"
+                value={settings.hotkey}
+                onChange={(e) => onUpdateSettings({ hotkey: e.target.value })}
+              >
+                {!HOTKEY_PRESETS.some((p) => p.value === settings.hotkey) && (
+                  <option value={settings.hotkey}>
+                    カスタム: {settings.hotkey}
+                  </option>
+                )}
+                {HOTKEY_PRESETS.map((p) => (
+                  <option key={p.value} value={p.value}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                className={`btn btn-sm ${recordingHotkey ? "btn-primary" : ""}`}
+                style={{ whiteSpace: "nowrap", flexShrink: 0 }}
+                onClick={() => setRecordingHotkey((v) => !v)}
+              >
+                {recordingHotkey ? "キー待ち…" : "キー入力で設定"}
+              </button>
+            </div>
+            {recordingHotkey && (
+              <p className="hint" style={{ color: "var(--aqua)" }}>
+                設定したいキー（または Ctrl+Shift+Z 等）を押してください。Esc でキャンセルします。
+              </p>
+            )}
           </div>
           <div>
             <label className="label">認識言語</label>
@@ -358,7 +512,11 @@ export function SettingsScreen({
         <div className="toggle-row">
           <div>
             <div className="toggle-title">Push-to-Talk（長押し録音）</div>
-            <div className="toggle-sub">キーを押している間だけ録音し、離すと自動入力します。</div>
+            <div className="toggle-sub">
+              {settings.pushToTalkEnabled
+                ? `${settings.hotkey} を押している間だけ録音し、離すと自動入力します。`
+                : `オフ時は ${settings.hotkey} を 1 回押して開始、もう一度押して終了（トグル）します。`}
+            </div>
           </div>
           <button
             className={`switch ${settings.pushToTalkEnabled ? "on" : ""}`}
@@ -372,7 +530,11 @@ export function SettingsScreen({
         <div className="toggle-row">
           <div>
             <div className="toggle-title">ダブルタップでハンズフリー</div>
-            <div className="toggle-sub">ホットキーを 2 回押すと手を離して録音でき、もう一度押すと終了します。</div>
+            <div className="toggle-sub">
+              {settings.pushToTalkEnabled
+                ? `${settings.hotkey} を 2 回押すと手を離して録音でき、もう一度押すと終了します。`
+                : "Push-to-Talk がオフのため、現在は常に 1 回押しトグルで動作します。"}
+            </div>
           </div>
           <button
             className={`switch ${settings.doubleTapHandsfree ? "on" : ""}`}
@@ -380,6 +542,36 @@ export function SettingsScreen({
               onUpdateSettings({ doubleTapHandsfree: !settings.doubleTapHandsfree })
             }
             aria-label="ハンズフリー切替"
+          />
+        </div>
+
+        <div className="toggle-row">
+          <div>
+            <div className="toggle-title">音声フィードバック音（開始／停止チャイム）</div>
+            <div className="toggle-sub">
+              録音開始・停止・キャンセル時に控えめなチャイム音を鳴らします。
+            </div>
+            <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+              <button
+                className="btn btn-sm"
+                onClick={() => api.playSoundCue("start")}
+              >
+                開始音を試聴
+              </button>
+              <button
+                className="btn btn-sm"
+                onClick={() => api.playSoundCue("stop")}
+              >
+                停止音を試聴
+              </button>
+            </div>
+          </div>
+          <button
+            className={`switch ${settings.soundFeedback ? "on" : ""}`}
+            onClick={() =>
+              onUpdateSettings({ soundFeedback: !settings.soundFeedback })
+            }
+            aria-label="音声フィードバック音切替"
           />
         </div>
 

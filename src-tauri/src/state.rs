@@ -125,8 +125,8 @@ pub fn position_overlay_window(app: &AppHandle, position: OverlayPosition) {
     let mon_size = monitor.size();
     let mon_pos = monitor.position();
     let win_size = win.outer_size().unwrap_or(tauri::PhysicalSize {
-        width: 460,
-        height: 150,
+        width: 380,
+        height: 120,
     });
     let margin = 44_i32;
 
@@ -320,6 +320,9 @@ pub fn start_dictation(
     *state.snapshot.lock().unwrap() = snap.clone();
     emit_snapshot(app, &snap);
     show_overlay(app, &settings);
+    if settings.sound_feedback {
+        crate::sound::play_cue(crate::sound::SoundCue::Start);
+    }
     Ok(())
 }
 
@@ -338,6 +341,9 @@ pub fn stop_and_transcribe(app: &AppHandle) {
     let is_silent = output.pcm_i16.len() < 2_400
         || output.max_rms < session.settings_snapshot.silence_threshold;
     if is_silent && session.live.is_none() {
+        if session.settings_snapshot.sound_feedback {
+            crate::sound::play_cue(crate::sound::SoundCue::Cancel);
+        }
         let snap = OverlaySnapshot {
             phase: DictationPhase::Idle,
             status_message: "無音のためキャンセルしました".to_string(),
@@ -347,6 +353,10 @@ pub fn stop_and_transcribe(app: &AppHandle) {
         emit_snapshot(app, &snap);
         hide_overlay_if_idle(app);
         return;
+    }
+
+    if session.settings_snapshot.sound_feedback {
+        crate::sound::play_cue(crate::sound::SoundCue::Stop);
     }
 
     let processing_snap = {
@@ -477,6 +487,9 @@ pub fn stop_and_transcribe(app: &AppHandle) {
 pub fn cancel_dictation(app: &AppHandle) {
     let state = app.state::<Arc<AppState>>();
     if let Some(session) = state.active.lock().unwrap().take() {
+        if session.settings_snapshot.sound_feedback {
+            crate::sound::play_cue(crate::sound::SoundCue::Cancel);
+        }
         let _ = session.capture.stop();
         if let Some(live_slot) = session.live {
             if let Some(h) = live_slot.lock().unwrap().take() {

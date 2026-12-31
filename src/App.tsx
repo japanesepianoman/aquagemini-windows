@@ -36,7 +36,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   showIdleIndicator: false,
   autoPaste: true,
   restoreClipboard: true,
-  soundFeedback: false,
+  soundFeedback: true,
   silenceThreshold: 0.008,
 };
 
@@ -232,7 +232,7 @@ export function App() {
             }}
             title="アップデートと更新履歴を確認"
           >
-            v{updateInfo?.currentVersion ?? "0.1.2"}
+            v{updateInfo?.currentVersion ?? "0.1.3"}
           </button>
         </div>
       </aside>

@@ -185,31 +185,52 @@ export function HomeScreen({
       {/* Hotkey Guide */}
       <div className="card">
         <div className="card-title-row">
-          <span className="card-title">基本操作（AquaVoice スタイル）</span>
+          <span className="card-title">基本操作（設定と連動）</span>
+          <span className="badge">
+            {settings.pushToTalkEnabled ? "Push-to-Talk ON" : "トグルモード"}
+          </span>
         </div>
         <div className="grid-3">
-          <div style={{ background: "var(--bg-elevated)", padding: "11px 13px", borderRadius: 10 }}>
+          <div style={{ background: "var(--bg-elevated)", padding: "11px 13px", borderRadius: 10, minWidth: 0 }}>
             <div style={{ marginBottom: 6 }}>
-              <span className="kbd">{settings.hotkey}</span> <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>長押し</span>
+              <span className="kbd">{settings.hotkey}</span>{" "}
+              <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+                {settings.pushToTalkEnabled ? "長押し" : "1回押し"}
+              </span>
             </div>
             <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-              押している間だけ録音し、離すとカーソル位置へ自動入力
+              {settings.pushToTalkEnabled
+                ? "押している間だけ録音し、離すとカーソル位置へ自動入力"
+                : "1回押すと録音開始、もう一度押すと確定・自動入力"}
             </div>
           </div>
-          <div style={{ background: "var(--bg-elevated)", padding: "11px 13px", borderRadius: 10 }}>
+          <div style={{ background: "var(--bg-elevated)", padding: "11px 13px", borderRadius: 10, minWidth: 0 }}>
             <div style={{ marginBottom: 6 }}>
-              <span className="kbd">{settings.hotkey}</span> <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>×2回</span>
+              {settings.pushToTalkEnabled && settings.doubleTapHandsfree ? (
+                <>
+                  <span className="kbd">{settings.hotkey}</span>{" "}
+                  <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>×2回</span>
+                </>
+              ) : (
+                <span className="kbd">Esc</span>
+              )}
             </div>
             <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-              ハンズフリー開始。もう一度押すと確定・入力（Esc で中止）
+              {settings.pushToTalkEnabled && settings.doubleTapHandsfree
+                ? "ハンズフリー開始。もう一度押すと終了（Esc で中止）"
+                : "録音中に押すと、文字起こしをキャンセルします"}
             </div>
           </div>
-          <div style={{ background: "var(--bg-elevated)", padding: "11px 13px", borderRadius: 10 }}>
+          <div style={{ background: "var(--bg-elevated)", padding: "11px 13px", borderRadius: 10, minWidth: 0 }}>
             <div style={{ marginBottom: 6 }}>
-              <span className="badge edit">EDIT MODE</span>
+              <span className={`badge ${settings.editModeEnabled ? "edit" : ""}`}>
+                {settings.editModeEnabled ? "EDIT MODE ON" : "EDIT MODE OFF"}
+              </span>
             </div>
             <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-              テキストを選択したまま話すと、その範囲を音声指示で書き換え
+              {settings.editModeEnabled
+                ? "テキストを選択したまま話すと、音声指示でその場を書き換え"
+                : "設定画面で Edit Mode をオンにすると選択編集が使えます"}
             </div>
           </div>
         </div>

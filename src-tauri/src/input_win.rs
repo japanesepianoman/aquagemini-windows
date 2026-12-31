@@ -173,9 +173,11 @@ mod win_hook {
     use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_F13, VK_F14, VK_F15, VK_F16, VK_F17, VK_F18,
-        VK_F19, VK_F20, VK_F24, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_RCONTROL,
-        VK_RMENU, VK_RSHIFT, VK_SHIFT, VK_SPACE,
+        GetAsyncKeyState, VK_CAPITAL, VK_CONTROL, VK_DELETE, VK_END, VK_ESCAPE, VK_F1, VK_HOME,
+        VK_INSERT, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_NEXT, VK_OEM_1,
+        VK_OEM_2, VK_OEM_3, VK_OEM_4, VK_OEM_5, VK_OEM_6, VK_OEM_7, VK_OEM_COMMA, VK_OEM_MINUS,
+        VK_OEM_PERIOD, VK_OEM_PLUS, VK_PAUSE, VK_PRIOR, VK_RCONTROL, VK_RMENU, VK_RSHIFT,
+        VK_RWIN, VK_SCROLL, VK_SHIFT, VK_SNAPSHOT, VK_SPACE, VK_TAB,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage,
@@ -200,28 +202,89 @@ mod win_hook {
             let mut need_win = false;
             let mut vk = VK_RMENU;
 
-            for part in spec.split('+').map(|s| s.trim()) {
-                match part.to_ascii_lowercase().as_str() {
+            let parts: Vec<String> = spec
+                .split('+')
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty())
+                .collect();
+
+            for (idx, part) in parts.iter().enumerate() {
+                let is_last = idx + 1 == parts.len();
+                match part.as_str() {
                     "rightalt" | "ralt" | "rmenu" | "altgr" => vk = VK_RMENU,
                     "leftalt" | "lalt" | "lmenu" => vk = VK_LMENU,
                     "rightctrl" | "rctrl" | "rcontrol" => vk = VK_RCONTROL,
                     "leftctrl" | "lctrl" | "lcontrol" => vk = VK_LCONTROL,
                     "rightshift" | "rshift" => vk = VK_RSHIFT,
                     "leftshift" | "lshift" => vk = VK_LSHIFT,
+                    "rightwin" | "rwin" => vk = VK_RWIN,
+                    "leftwin" | "lwin" => vk = VK_LWIN,
+                    "ctrl" | "control" => {
+                        if is_last && parts.len() == 1 {
+                            vk = VK_RCONTROL;
+                        } else {
+                            need_ctrl = true;
+                        }
+                    }
+                    "alt" => {
+                        if is_last && parts.len() == 1 {
+                            vk = VK_RMENU;
+                        } else {
+                            need_alt = true;
+                        }
+                    }
+                    "shift" => {
+                        if is_last && parts.len() == 1 {
+                            vk = VK_RSHIFT;
+                        } else {
+                            need_shift = true;
+                        }
+                    }
+                    "win" | "meta" | "super" => {
+                        if is_last && parts.len() == 1 {
+                            vk = VK_LWIN;
+                        } else {
+                            need_win = true;
+                        }
+                    }
                     "space" => vk = VK_SPACE,
-                    "f13" => vk = VK_F13,
-                    "f14" => vk = VK_F14,
-                    "f15" => vk = VK_F15,
-                    "f16" => vk = VK_F16,
-                    "f17" => vk = VK_F17,
-                    "f18" => vk = VK_F18,
-                    "f19" => vk = VK_F19,
-                    "f20" => vk = VK_F20,
-                    "f24" => vk = VK_F24,
-                    "ctrl" | "control" => need_ctrl = true,
-                    "alt" => need_alt = true,
-                    "shift" => need_shift = true,
-                    "win" | "meta" | "super" => need_win = true,
+                    "tab" => vk = VK_TAB,
+                    "capslock" | "caps" => vk = VK_CAPITAL,
+                    "insert" | "ins" => vk = VK_INSERT,
+                    "delete" | "del" => vk = VK_DELETE,
+                    "home" => vk = VK_HOME,
+                    "end" => vk = VK_END,
+                    "pageup" | "pgup" => vk = VK_PRIOR,
+                    "pagedown" | "pgdn" => vk = VK_NEXT,
+                    "pause" | "break" => vk = VK_PAUSE,
+                    "scrolllock" => vk = VK_SCROLL,
+                    "printscreen" | "prtsc" => vk = VK_SNAPSHOT,
+                    "backquote" | "`" | "~" => vk = VK_OEM_3,
+                    "semicolon" | ";" => vk = VK_OEM_1,
+                    "slash" | "/" => vk = VK_OEM_2,
+                    "bracketleft" | "[" => vk = VK_OEM_4,
+                    "backslash" | "\\" => vk = VK_OEM_5,
+                    "bracketright" | "]" => vk = VK_OEM_6,
+                    "quote" | "'" => vk = VK_OEM_7,
+                    "comma" | "," => vk = VK_OEM_COMMA,
+                    "minus" | "-" => vk = VK_OEM_MINUS,
+                    "period" | "." => vk = VK_OEM_PERIOD,
+                    "equal" | "=" => vk = VK_OEM_PLUS,
+                    s if s.starts_with('f') && s.len() >= 2 && s.len() <= 3 => {
+                        if let Ok(n) = s[1..].parse::<u16>() {
+                            if (1..=24).contains(&n) {
+                                vk = VK_F1 + (n - 1);
+                            }
+                        }
+                    }
+                    s if s.len() == 1 => {
+                        let b = s.as_bytes()[0];
+                        if b.is_ascii_lowercase() {
+                            vk = (b.to_ascii_uppercase()) as u16;
+                        } else if b.is_ascii_digit() {
+                            vk = b as u16;
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -235,21 +298,44 @@ mod win_hook {
             }
         }
 
+        fn is_standalone_modifier(&self) -> bool {
+            !self.need_ctrl
+                && !self.need_alt
+                && !self.need_shift
+                && !self.need_win
+                && matches!(
+                    self.vk,
+                    VK_RMENU
+                        | VK_LMENU
+                        | VK_RCONTROL
+                        | VK_LCONTROL
+                        | VK_RSHIFT
+                        | VK_LSHIFT
+                        | VK_LWIN
+                        | VK_RWIN
+                )
+        }
+
         fn modifiers_match(&self) -> bool {
             let pressed = |code: u16| unsafe { (GetAsyncKeyState(code as i32) as u16) & 0x8000 != 0 };
-            if self.need_ctrl && !pressed(VK_CONTROL) {
-                return false;
+            let ctrl = pressed(VK_CONTROL) || pressed(VK_LCONTROL) || pressed(VK_RCONTROL);
+            let alt = pressed(VK_MENU) || pressed(VK_LMENU) || pressed(VK_RMENU);
+            let shift = pressed(VK_SHIFT) || pressed(VK_LSHIFT) || pressed(VK_RSHIFT);
+            let win = pressed(VK_LWIN) || pressed(VK_RWIN);
+
+            if self.is_standalone_modifier() {
+                // Allow triggering a standalone modifier key when no *other* modifiers are held.
+                let other_ctrl = !matches!(self.vk, VK_LCONTROL | VK_RCONTROL) && ctrl;
+                let other_alt = !matches!(self.vk, VK_LMENU | VK_RMENU) && alt;
+                let other_shift = !matches!(self.vk, VK_LSHIFT | VK_RSHIFT) && shift;
+                let other_win = !matches!(self.vk, VK_LWIN | VK_RWIN) && win;
+                return !(other_ctrl || other_alt || other_shift || other_win);
             }
-            if self.need_alt && !pressed(VK_MENU) {
-                return false;
-            }
-            if self.need_shift && !pressed(VK_SHIFT) {
-                return false;
-            }
-            if self.need_win && !pressed(VK_LWIN) {
-                return false;
-            }
-            true
+
+            ctrl == self.need_ctrl
+                && alt == self.need_alt
+                && shift == self.need_shift
+                && win == self.need_win
         }
     }
 

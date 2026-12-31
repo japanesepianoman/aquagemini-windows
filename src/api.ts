@@ -45,6 +45,8 @@ export const api = {
   checkForUpdates: () => invoke<UpdateCheckResult>("check_for_updates"),
   downloadAndInstallUpdate: (url: string, fileName: string) =>
     invoke<void>("download_and_install_update", { url, fileName }),
+  playSoundCue: (cue: "start" | "stop" | "cancel") =>
+    invoke<void>("play_sound_cue", { cue }),
 
   onState: (cb: (snapshot: OverlaySnapshot) => void): Promise<UnlistenFn> =>
     listen<OverlaySnapshot>("aquagemini://state", (e) => cb(e.payload)),

@@ -91,6 +91,7 @@ pub struct AppState {
     pub http_client: reqwest::Client,
     active: Mutex<Option<ActiveSession>>,
     snapshot: Mutex<OverlaySnapshot>,
+    last_pasted_text: Mutex<String>,
 }
 
 impl AppState {
@@ -104,6 +105,7 @@ impl AppState {
             http_client: client,
             active: Mutex::new(None),
             snapshot: Mutex::new(OverlaySnapshot::default()),
+            last_pasted_text: Mutex::new(String::new()),
         }
     }
 
@@ -220,7 +222,13 @@ pub fn start_dictation(
         let trimmed = src.trim().to_string();
         (if trimmed.is_empty() { None } else { Some(trimmed) }, None)
     } else if paste_on_finish {
-        capture_selected_text(settings.edit_mode_enabled)
+        let last_pasted = state.last_pasted_text.lock().unwrap().clone();
+        let last_opt = if last_pasted.is_empty() {
+            None
+        } else {
+            Some(last_pasted.as_str())
+        };
+        capture_selected_text(settings.edit_mode_enabled, last_opt)
     } else {
         (None, None)
     };
@@ -515,6 +523,7 @@ pub fn stop_and_transcribe(app: &AppHandle) {
 
                 // Auto-paste into active app
                 if session.paste_on_finish && settings.auto_paste {
+                    *st.last_pasted_text.lock().unwrap() = final_text.clone();
                     let _ = paste_text_into_active_window(
                         &final_text,
                         session.original_clipboard,

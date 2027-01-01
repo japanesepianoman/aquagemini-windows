@@ -90,7 +90,7 @@ impl Default for AppSettings {
             realtime_mode: false,
             push_to_talk_enabled: true,
             double_tap_handsfree: false,
-            edit_mode_enabled: false,
+            edit_mode_enabled: true,
             hotkey: "RightAlt".to_string(),
             microphone_name: None,
             overlay_position: OverlayPosition::BottomCenter,

@@ -18,108 +18,69 @@ pub enum HotkeyEvent {
     Cancel,
 }
 
+/// Reads the genuinely highlighted text selection in the focused window using
+/// Windows UI Automation (`IUIAutomationTextPattern::GetSelection`).
+///
+/// Unlike sending synthetic `Ctrl+C`, this NEVER copies unselected lines in editors
+/// such as Sakura Editor or VS Code, and never mutates the clipboard.
+/// Apps that do not expose UIA `TextPattern` safely fall back to normal dictation.
 #[cfg(windows)]
-fn clipboard_sequence_number() -> u32 {
-    use windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber;
-    unsafe { GetClipboardSequenceNumber() }
-}
-
-#[cfg(not(windows))]
-fn clipboard_sequence_number() -> u32 {
-    0
-}
-
-#[cfg(windows)]
-fn any_non_ctrl_modifier_held() -> bool {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_RSHIFT, VK_RMENU, VK_RWIN,
-        VK_SHIFT,
+fn get_selected_text_uia() -> Option<String> {
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
+        COINIT_MULTITHREADED,
     };
-    let pressed = |code: u16| unsafe { (GetAsyncKeyState(code as i32) as u16) & 0x8000 != 0 };
-    pressed(VK_MENU)
-        || pressed(VK_LMENU)
-        || pressed(VK_RMENU)
-        || pressed(VK_SHIFT)
-        || pressed(VK_LSHIFT)
-        || pressed(VK_RSHIFT)
-        || pressed(VK_LWIN)
-        || pressed(VK_RWIN)
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, IUIAutomationTextPattern, UIA_TextPatternId,
+    };
+
+    unsafe {
+        let hr = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let should_uninit = hr.is_ok();
+
+        let result = (|| -> windows::core::Result<Option<String>> {
+            let automation: IUIAutomation =
+                CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
+            let focused = automation.GetFocusedElement()?;
+            let pattern: IUIAutomationTextPattern =
+                focused.GetCurrentPatternAs(UIA_TextPatternId)?;
+            let ranges = pattern.GetSelection()?;
+            if ranges.Length()? <= 0 {
+                return Ok(None);
+            }
+            let range = ranges.GetElement(0)?;
+            let bstr = range.GetText(12_000)?;
+            let text = bstr.to_string();
+            let trimmed = text.trim().to_string();
+            if trimmed.is_empty() || trimmed.chars().count() > 12_000 {
+                Ok(None)
+            } else {
+                Ok(Some(trimmed))
+            }
+        })();
+
+        if should_uninit {
+            CoUninitialize();
+        }
+
+        result.ok().flatten()
+    }
 }
 
 #[cfg(not(windows))]
-fn any_non_ctrl_modifier_held() -> bool {
-    false
+fn get_selected_text_uia() -> Option<String> {
+    None
 }
 
-/// Returns true when a `Ctrl+C` result looks like an unselected line copy
-/// (e.g. VS Code / Cursor copying the whole current line with a trailing newline)
-/// or echoes back the text AquaGemini just pasted.
-pub fn is_likely_unselected_copy(raw_copied: &str, last_pasted: Option<&str>) -> bool {
-    if raw_copied.ends_with('\n') || raw_copied.ends_with('\r') {
-        return true;
-    }
-    let trimmed = raw_copied.trim();
-    if trimmed.is_empty() {
-        return true;
-    }
-    if let Some(prev) = last_pasted.map(|s| s.trim()).filter(|s| !s.is_empty()) {
-        if trimmed == prev {
-            return true;
-        }
-        if prev.chars().count() >= 6 && trimmed.contains(prev) {
-            return true;
-        }
-    }
-    false
-}
-
-/// Captures the currently selected text in the active app by backing up the clipboard,
-/// sending Ctrl+C, and checking `GetClipboardSequenceNumber()` to guarantee a NEW copy
-/// actually occurred (preventing stale clipboard text from falsely triggering Edit Mode).
+/// Captures the genuinely selected text in the active window (without sending `Ctrl+C`)
+/// along with the current clipboard snapshot for later restoration after pasting.
 /// Returns `(selected_text, original_clipboard_text)`.
-pub fn capture_selected_text(
-    edit_mode_enabled: bool,
-    last_pasted: Option<&str>,
-) -> (Option<String>, Option<String>) {
+pub fn capture_selected_text(edit_mode_enabled: bool) -> (Option<String>, Option<String>) {
     let original = read_clipboard_text();
     if !edit_mode_enabled {
         return (None, original);
     }
-
-    // Avoid sending Ctrl+C while Alt/Shift/Win are physically held (would turn into Ctrl+Alt+C etc.).
-    if any_non_ctrl_modifier_held() {
-        return (None, original);
-    }
-
-    let seq_before = clipboard_sequence_number();
-    send_ctrl_key('C');
-    std::thread::sleep(Duration::from_millis(75));
-    let seq_after = clipboard_sequence_number();
-
-    // Only treat as Edit Mode if Windows reports that the clipboard actually changed.
-    if seq_after == 0 || seq_after == seq_before {
-        return (None, original);
-    }
-
-    let raw_copied = match read_clipboard_text() {
-        Some(s) => s,
-        None => return (None, original),
-    };
-
-    if is_likely_unselected_copy(&raw_copied, last_pasted) {
-        if let Some(ref orig) = original {
-            set_clipboard_text(orig);
-        }
-        return (None, original);
-    }
-
-    let trimmed = raw_copied.trim().to_string();
-    // Cap selected text length for safety (AquaVoice Edit Mode cap style).
-    let selected = if trimmed.is_empty() || trimmed.chars().count() > 12_000 {
-        None
-    } else {
-        Some(trimmed)
-    };
+    let selected = get_selected_text_uia();
     (selected, original)
 }
 
@@ -639,32 +600,4 @@ pub fn update_global_hotkey_config(
 pub fn reset_hotkey_session_flags() {
     #[cfg(windows)]
     win_hook::reset_hook_session_flags();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rejects_line_copies_and_echoed_last_paste() {
-        // VS Code / Cursor line copy always ends with a newline
-        assert!(is_likely_unselected_copy("現在入力中です。\r\n", None));
-        assert!(is_likely_unselected_copy("現在入力中です。\n", None));
-
-        // Echoing previous paste should be ignored
-        assert!(is_likely_unselected_copy(
-            "現在入力中です。",
-            Some("現在入力中です。")
-        ));
-        assert!(is_likely_unselected_copy(
-            "現在入力中です。テスト入力中です。",
-            Some("現在入力中です。")
-        ));
-
-        // Genuine short explicit selection without newline should be accepted
-        assert!(!is_likely_unselected_copy(
-            "これを丁寧に書き直したい",
-            Some("別の直前テキストです")
-        ));
-    }
 }

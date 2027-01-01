@@ -51,10 +51,10 @@ jobs:
           releaseBody: |
             AquaGemini for Windows v__VERSION__ の自動ビルドです。
 
-            ### 主な変更点 (v0.1.8)
-            - 連続音声入力時に、前に出力したテキストが選択扱い（Edit Mode）になり倍々に増えていく不具合を修正
-              - 末尾改行付きの行コピー（VS Code / Cursor 等の未選択 `Ctrl+C`）および直前に貼り付けたテキストの誤検出を自動除外
-              - Edit Mode の既定値をオフに変更（必要な場合は「設定」画面からオンにできます）
+            ### 主な変更点 (v0.1.9)
+            - Edit Mode の選択テキスト検出を、裏での `Ctrl+C` 送信から **Windows UI Automation API（`IUIAutomationTextPattern::GetSelection`）** へ置き換え
+            - `Ctrl+C` を一切送らないため、サクラエディタや VS Code 等で未選択の行が誤ってコピー・編集対象になる問題が根本解消
+            - `TextPattern` 非対応アプリでは安全に通常の音声入力として動作（Edit Mode 既定値をオンに復帰）
 
             ※ アプリ内の「設定」→「アップデート・更新履歴」から更新できます。
           releaseDraft: false

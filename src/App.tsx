@@ -29,7 +29,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   realtimeMode: false,
   pushToTalkEnabled: true,
   doubleTapHandsfree: false,
-  editModeEnabled: false,
+  editModeEnabled: true,
   hotkey: "RightAlt",
   microphoneName: null,
   overlayPosition: "BOTTOM_CENTER",
@@ -233,7 +233,7 @@ export function App() {
             }}
             title="アップデートと更新履歴を確認"
           >
-            v{updateInfo?.currentVersion ?? "0.1.8"}
+            v{updateInfo?.currentVersion ?? "0.1.9"}
           </button>
         </div>
       </aside>

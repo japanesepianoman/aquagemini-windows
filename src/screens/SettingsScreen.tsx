@@ -254,7 +254,7 @@ export function SettingsScreen({
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <span className="card-title">アップデート・更新履歴</span>
             <span className="badge">
-              現在 v{updateInfo?.currentVersion ?? "0.1.8"}
+              現在 v{updateInfo?.currentVersion ?? "0.1.9"}
             </span>
             {updateInfo?.hasUpdate && updateInfo.latestVersion && (
               <span className="badge aqua">
@@ -597,7 +597,7 @@ export function SettingsScreen({
           <div>
             <div className="toggle-title">Edit Mode（選択テキストの音声編集）</div>
             <div className="toggle-sub">
-              他アプリで文字を選択したまま録音すると、音声指示でその場を書き換えます。※ VS Code 等では未選択でも Ctrl+C で行全体がコピーされる場合があるため、通常入力のみを使う場合はオフをおすすめします。
+              他アプリで文字を選択したまま録音すると、音声指示でその場を書き換えます（Windows UI Automation で選択範囲のみを直接取得します）。
             </div>
           </div>
           <button

@@ -182,11 +182,12 @@ fn preview_overlay(app: AppHandle, state: State<'_, Arc<AppState>>) {
         is_live: true,
         hands_free: false,
         level: 0.45,
-        preview_final: "ここにリアルタイム字幕が表示されます".to_string(),
-        preview_interim: "（サイズ確認）".to_string(),
+        preview_final: "ここにリアルタイム字幕が表示されます。文章が長くなると横幅が広がり、上限を超えると文字サイズを自動調整します。".to_string(),
+        preview_interim: "（サイズ確認中…）".to_string(),
         status_message: "オーバーレイ表示テスト".to_string(),
         target_app: None,
         live_font_size: settings.live_font_size.clamp(12, 28),
+        live_box_width: settings.live_box_width.clamp(360, 920),
     };
     emit_snapshot(&app, &snap);
     show_overlay(&app, &settings);

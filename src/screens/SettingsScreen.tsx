@@ -254,7 +254,7 @@ export function SettingsScreen({
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <span className="card-title">アップデート・更新履歴</span>
             <span className="badge">
-              現在 v{updateInfo?.currentVersion ?? "0.1.10"}
+              現在 v{updateInfo?.currentVersion ?? "0.1.11"}
             </span>
             {updateInfo?.hasUpdate && updateInfo.latestVersion && (
               <span className="badge aqua">
@@ -689,6 +689,27 @@ export function SettingsScreen({
             }}
           >
             プレビュー：<span style={{ color: "var(--aqua)" }}>話した文字がこの大きさで表示されます</span>
+          </div>
+
+          <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid rgba(49, 58, 77, 0.5)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+              <label className="label" style={{ marginBottom: 0 }}>テキストボックスの最大横幅</label>
+              <span className="badge aqua">{settings.liveBoxWidth ?? 640}px</span>
+            </div>
+            <input
+              type="range"
+              min={360}
+              max={920}
+              step={20}
+              value={settings.liveBoxWidth ?? 640}
+              onChange={(e) =>
+                onUpdateSettings({ liveBoxWidth: Number(e.target.value) })
+              }
+              style={{ width: "100%", accentColor: "var(--aqua)", cursor: "pointer" }}
+            />
+            <p className="hint" style={{ marginTop: 4 }}>
+              文字が増えると最大横幅・高さまで自動で広がり、上限に達すると文字サイズを縮小します。さらに長くなった場合は冒頭をフェードアウトして常に最終行を表示します。
+            </p>
           </div>
         </div>
 

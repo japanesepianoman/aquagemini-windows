@@ -40,6 +40,7 @@ export interface AppSettings {
   soundFeedback: boolean;
   muteAudioWhileRecording: boolean;
   liveFontSize: number;
+  liveBoxWidth: number;
   silenceThreshold: number;
 }
 
@@ -55,6 +56,7 @@ export interface OverlaySnapshot {
   statusMessage: string;
   targetApp: string | null;
   liveFontSize: number;
+  liveBoxWidth: number;
 }
 
 export interface TranscriptEventPayload {

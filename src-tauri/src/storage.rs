@@ -77,6 +77,7 @@ pub struct AppSettings {
     pub sound_feedback: bool,
     pub mute_audio_while_recording: bool,
     pub live_font_size: u32,
+    pub live_box_width: u32,
     pub silence_threshold: f32,
 }
 
@@ -101,6 +102,7 @@ impl Default for AppSettings {
             sound_feedback: true,
             mute_audio_while_recording: true,
             live_font_size: 15,
+            live_box_width: 640,
             silence_threshold: 0.014,
         }
     }

@@ -39,6 +39,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   soundFeedback: true,
   muteAudioWhileRecording: true,
   liveFontSize: 15,
+  liveBoxWidth: 640,
   silenceThreshold: 0.014,
 };
 
@@ -54,6 +55,7 @@ const DEFAULT_SNAPSHOT: OverlaySnapshot = {
   statusMessage: "",
   targetApp: null,
   liveFontSize: 15,
+  liveBoxWidth: 640,
 };
 
 export function App() {
@@ -235,7 +237,7 @@ export function App() {
             }}
             title="アップデートと更新履歴を確認"
           >
-            v{updateInfo?.currentVersion ?? "0.1.10"}
+            v{updateInfo?.currentVersion ?? "0.1.11"}
           </button>
         </div>
       </aside>

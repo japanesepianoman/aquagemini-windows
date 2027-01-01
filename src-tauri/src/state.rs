@@ -39,6 +39,7 @@ pub struct OverlaySnapshot {
     pub status_message: String,
     pub target_app: Option<String>,
     pub live_font_size: u32,
+    pub live_box_width: u32,
 }
 
 impl Default for OverlaySnapshot {
@@ -55,6 +56,7 @@ impl Default for OverlaySnapshot {
             status_message: String::new(),
             target_app: None,
             live_font_size: 15,
+            live_box_width: 640,
         }
     }
 }
@@ -146,9 +148,10 @@ pub fn position_overlay_window(app: &AppHandle, position: OverlayPosition) {
     let mon_size = monitor.size();
     let mon_pos = monitor.position();
     let win_size = win.outer_size().unwrap_or(tauri::PhysicalSize {
-        width: 460,
-        height: 170,
+        width: 960,
+        height: 260,
     });
+    let _ = win.set_ignore_cursor_events(true);
     let margin = 44_i32;
 
     let (x, y) = match position {
@@ -325,6 +328,7 @@ pub fn start_dictation(
         },
         target_app: target_app.clone(),
         live_font_size: settings.live_font_size.clamp(12, 28),
+        live_box_width: settings.live_box_width.clamp(360, 920),
     };
 
     let mute_guard = Arc::new(Mutex::new(None::<MuteGuard>));

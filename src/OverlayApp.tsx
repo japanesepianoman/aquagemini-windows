@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { CheckIcon, CloseIcon, WaveIcon } from "./components/Icons";
 import type { OverlaySnapshot } from "./types";
@@ -15,14 +15,22 @@ const INITIAL_SNAPSHOT: OverlaySnapshot = {
   statusMessage: "",
   targetApp: null,
   liveFontSize: 15,
+  liveBoxWidth: 640,
 };
 
 const BAR_WEIGHTS = [0.45, 0.78, 1.0, 0.72, 0.42];
+const MAX_CAPTION_HEIGHT = 156;
 
 export function OverlayApp() {
   const [snap, setSnap] = useState<OverlaySnapshot>(INITIAL_SNAPSHOT);
   const [level, setLevel] = useState(0);
   const captionRef = useRef<HTMLDivElement>(null);
+
+  const baseFontSize = Math.min(28, Math.max(12, snap.liveFontSize || 15));
+  const maxBoxWidth = Math.min(920, Math.max(360, snap.liveBoxWidth || 640));
+
+  const [effectiveFontSize, setEffectiveFontSize] = useState(baseFontSize);
+  const [isOverflowing, setIsOverflowing] = useState(false);
 
   useEffect(() => {
     document.body.classList.add("overlay-body");
@@ -45,18 +53,47 @@ export function OverlayApp() {
     };
   }, []);
 
-  useEffect(() => {
-    if (captionRef.current) {
-      captionRef.current.scrollTop = captionRef.current.scrollHeight;
-    }
-  }, [snap.previewFinal, snap.previewInterim]);
-
   const showCaption =
     snap.phase === "RECORDING" &&
     snap.isLive &&
     (snap.previewFinal.length > 0 || snap.previewInterim.length > 0);
 
-  const fontSize = Math.min(28, Math.max(12, snap.liveFontSize || 15));
+  // Auto-grow up to maxBoxWidth & MAX_CAPTION_HEIGHT, then shrink font size down to
+  // ~72% of baseFontSize (min 11px). If text still overflows, fade out the top edge
+  // and keep the newest line pinned at the bottom without showing a scrollbar.
+  useLayoutEffect(() => {
+    const el = captionRef.current;
+    if (!showCaption || !el) {
+      setEffectiveFontSize(baseFontSize);
+      setIsOverflowing(false);
+      return;
+    }
+
+    const minFontSize = Math.max(11, Math.round(baseFontSize * 0.72));
+    let chosen = baseFontSize;
+
+    // Measure synchronously starting from baseFontSize downward.
+    for (let size = baseFontSize; size >= minFontSize; size -= 1) {
+      el.style.fontSize = `${size}px`;
+      if (el.scrollHeight <= MAX_CAPTION_HEIGHT + 1) {
+        chosen = size;
+        break;
+      }
+      chosen = size;
+    }
+
+    el.style.fontSize = `${chosen}px`;
+    const overflowing = el.scrollHeight > MAX_CAPTION_HEIGHT + 1;
+
+    setEffectiveFontSize(chosen);
+    setIsOverflowing(overflowing);
+
+    if (overflowing) {
+      el.scrollTop = el.scrollHeight;
+    } else {
+      el.scrollTop = 0;
+    }
+  }, [showCaption, snap.previewFinal, snap.previewInterim, baseFontSize, maxBoxWidth]);
 
   const pillClasses = [
     "overlay-pill",
@@ -73,9 +110,13 @@ export function OverlayApp() {
     <div className="overlay-root">
       {showCaption && (
         <div
-          className="overlay-caption"
+          className={`overlay-caption ${isOverflowing ? "overflowing" : ""}`}
           ref={captionRef}
-          style={{ fontSize: `${fontSize}px` }}
+          style={{
+            fontSize: `${effectiveFontSize}px`,
+            maxWidth: `${maxBoxWidth}px`,
+            maxHeight: `${MAX_CAPTION_HEIGHT}px`,
+          }}
         >
           <span>{snap.previewFinal}</span>
           <span className="interim">{snap.previewInterim}</span>

@@ -1,6 +1,6 @@
 [package]
 name = "aquagemini-windows"
-version = "0.1.5"
+version = "0.1.6"
 description = "AquaVoice-style AI voice dictation & inline editing desktop app for Windows, powered by Gemini Transcribe 1."
 authors = ["japanesepianoman"]
 edition = "2021"

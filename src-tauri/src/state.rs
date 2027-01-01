@@ -77,7 +77,7 @@ pub struct AppState {
 impl AppState {
     pub fn new() -> Self {
         let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(45))
+            .timeout(Duration::from_secs(18))
             .build()
             .expect("failed to build reqwest client");
         Self {
@@ -486,26 +486,30 @@ pub fn stop_and_transcribe(app: &AppHandle) {
 
 pub fn cancel_dictation(app: &AppHandle) {
     let state = app.state::<Arc<AppState>>();
-    if let Some(session) = state.active.lock().unwrap().take() {
+    let session_opt = state.active.lock().unwrap().take();
+    reset_hotkey_session_flags();
+
+    // Update UI immediately so cancellation never feels frozen.
+    let idle = OverlaySnapshot::default();
+    *state.snapshot.lock().unwrap() = idle.clone();
+    emit_snapshot(app, &idle);
+    hide_overlay_if_idle(app);
+
+    if let Some(session) = session_opt {
         if session.settings_snapshot.sound_feedback {
             crate::sound::play_cue(crate::sound::SoundCue::Cancel);
         }
-        let _ = session.capture.stop();
         if let Some(live_slot) = session.live {
             if let Some(h) = live_slot.lock().unwrap().take() {
                 h.cancel();
             }
         }
+        let _ = session.capture.stop();
         // Restore clipboard if we cleared it during Edit Mode check
         if let Some(orig) = session.original_clipboard {
             crate::input_win::set_clipboard_text(&orig);
         }
     }
-    reset_hotkey_session_flags();
-    let idle = OverlaySnapshot::default();
-    *state.snapshot.lock().unwrap() = idle.clone();
-    emit_snapshot(app, &idle);
-    hide_overlay_if_idle(app);
 }
 
 fn schedule_hide(app: AppHandle, delay_ms: u64) {

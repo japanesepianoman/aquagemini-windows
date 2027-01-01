@@ -308,6 +308,37 @@ pub fn encode_wav_16k_mono(samples: &[i16]) -> Vec<u8> {
     wav
 }
 
+/// Returns true if the 16 kHz mono PCM recording contains meaningful speech
+/// (at least ~100 ms of 20 ms frames whose RMS exceeds `threshold`),
+/// ignoring silence and tiny single-frame mic clicks or ambient noise.
+pub fn has_speech(samples: &[i16], threshold: f32) -> bool {
+    const FRAME_SAMPLES: usize = 320; // 20 ms at 16 kHz
+    const MIN_VOICED_FRAMES: usize = 5; // >= 100 ms of speech
+
+    if samples.len() < FRAME_SAMPLES * MIN_VOICED_FRAMES {
+        return false;
+    }
+    let effective_threshold = threshold.max(0.004);
+    let mut voiced_frames = 0_usize;
+    for frame in samples.chunks_exact(FRAME_SAMPLES) {
+        let sum_sq: f32 = frame
+            .iter()
+            .map(|&s| {
+                let norm = s as f32 / i16::MAX as f32;
+                norm * norm
+            })
+            .sum();
+        let rms = (sum_sq / FRAME_SAMPLES as f32).sqrt();
+        if rms >= effective_threshold {
+            voiced_frames += 1;
+            if voiced_frames >= MIN_VOICED_FRAMES {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -323,5 +354,25 @@ mod tests {
         assert_eq!(u16::from_le_bytes(wav[22..24].try_into().unwrap()), 1);
         assert_eq!(u16::from_le_bytes(wav[34..36].try_into().unwrap()), 16);
         assert_eq!(wav.len(), 44 + 8);
+    }
+
+    #[test]
+    fn has_speech_rejects_silence_and_brief_clicks() {
+        let silence = vec![0_i16; 16_000];
+        assert!(!has_speech(&silence, 0.012));
+
+        // 1 frame (20ms) loud click should not trigger speech
+        let mut click = vec![0_i16; 16_000];
+        for s in &mut click[0..300] {
+            *s = 12_000;
+        }
+        assert!(!has_speech(&click, 0.012));
+
+        // 200ms sustained tone should trigger speech
+        let mut tone = vec![0_i16; 16_000];
+        for (i, s) in tone[0..3_200].iter_mut().enumerate() {
+            *s = if i % 20 < 10 { 3_000 } else { -3_000 };
+        }
+        assert!(has_speech(&tone, 0.012));
     }
 }

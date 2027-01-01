@@ -37,7 +37,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   autoPaste: true,
   restoreClipboard: true,
   soundFeedback: true,
-  silenceThreshold: 0.008,
+  silenceThreshold: 0.014,
 };
 
 const DEFAULT_SNAPSHOT: OverlaySnapshot = {
@@ -232,7 +232,7 @@ export function App() {
             }}
             title="アップデートと更新履歴を確認"
           >
-            v{updateInfo?.currentVersion ?? "0.1.5"}
+            v{updateInfo?.currentVersion ?? "0.1.6"}
           </button>
         </div>
       </aside>

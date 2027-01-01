@@ -97,7 +97,7 @@ impl Default for AppSettings {
             auto_paste: true,
             restore_clipboard: true,
             sound_feedback: true,
-            silence_threshold: 0.008,
+            silence_threshold: 0.014,
         }
     }
 }

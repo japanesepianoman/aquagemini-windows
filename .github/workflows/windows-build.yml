@@ -51,9 +51,10 @@ jobs:
           releaseBody: |
             AquaGemini for Windows v__VERSION__ の自動ビルドです。
 
-            ### 主な変更点 (v0.1.5)
-            - 外部ツール（Logicool Options+ / AutoHotkey / PowerToys / Stream Deck 等）から送信される `F15` などのキーが `LLKHF_INJECTED` 判定で無視されていた不具合を修正
-            - AquaGemini 自身が送信する `Ctrl+C` / `Ctrl+V` のみを専用タグ（`dwExtraInfo`）で識別して無視するように変更
+            ### 主な変更点 (v0.1.6)
+            - 何も喋らずに終了／キャンセルした際、一括・LIVE モードともに「処理中」へ入らず即座に終了するように修正
+            - 20ms フレーム単位の発話判定（`has_speech`）を追加し、環境ノイズや一瞬のクリック音で不要な API 送信・待ち時間が発生しないように改善
+            - 無音キャンセル時のクリップボード復元漏れを修正し、HTTP タイムアウトを 45秒 → 18秒 に短縮
 
             ※ アプリ内の「設定」→「アップデート・更新履歴」から更新できます。
           releaseDraft: false

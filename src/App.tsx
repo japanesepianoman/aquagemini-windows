@@ -232,7 +232,7 @@ export function App() {
             }}
             title="アップデートと更新履歴を確認"
           >
-            v{updateInfo?.currentVersion ?? "0.1.4"}
+            v{updateInfo?.currentVersion ?? "0.1.5"}
           </button>
         </div>
       </aside>

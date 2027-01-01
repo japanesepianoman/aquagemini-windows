@@ -161,6 +161,9 @@ pub fn get_active_window_title() -> Option<String> {
 }
 
 #[cfg(windows)]
+const AQUA_INJECTED_TAG: usize = 0x4151_5541; // "AQUA"
+
+#[cfg(windows)]
 fn send_ctrl_key(ch: char) {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL,
@@ -174,7 +177,7 @@ fn send_ctrl_key(ch: char) {
                 wScan: 0,
                 dwFlags: if up { KEYEVENTF_KEYUP } else { 0 },
                 time: 0,
-                dwExtraInfo: 0,
+                dwExtraInfo: AQUA_INJECTED_TAG,
             },
         },
     };
@@ -218,8 +221,8 @@ mod win_hook {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage,
-        UnhookWindowsHookEx, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, WH_KEYBOARD_LL, WM_KEYDOWN,
-        WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+        UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP,
+        WM_SYSKEYDOWN, WM_SYSKEYUP,
     };
 
     #[derive(Clone, Debug)]
@@ -396,8 +399,10 @@ mod win_hook {
     ) -> LRESULT {
         if n_code >= 0 {
             let info = &*(l_param as *const KBDLLHOOKSTRUCT);
-            // Ignore synthetic keystrokes emitted by SendInput (e.g. Ctrl+C / Ctrl+V).
-            if (info.flags & LLKHF_INJECTED) != 0 {
+            // Ignore only AquaGemini's own synthetic keystrokes (Ctrl+C / Ctrl+V),
+            // while still allowing software-remapped keys like F15 from Stream Deck,
+            // AutoHotkey, PowerToys, Logi Options+, etc.
+            if info.dwExtraInfo == super::AQUA_INJECTED_TAG {
                 return CallNextHookEx(std::ptr::null_mut(), n_code, w_param, l_param);
             }
 

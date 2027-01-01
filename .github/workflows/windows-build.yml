@@ -51,10 +51,9 @@ jobs:
           releaseBody: |
             AquaGemini for Windows v__VERSION__ の自動ビルドです。
 
-            ### 主な変更点 (v0.1.4)
-            - テキスト未選択時に「選択中（EDIT）」と誤判定される不具合を修正（`GetClipboardSequenceNumber` による正確な変更検知）
-            - Push-to-Talk のイベント順序逆転による不安定さを解消（専用ワーカースレッドで直列処理）
-            - 既定の操作を Handy 風のシンプルな「押し続けている間だけ録音」に変更（ダブルタップは設定で任意に ON 可能）
+            ### 主な変更点 (v0.1.5)
+            - 外部ツール（Logicool Options+ / AutoHotkey / PowerToys / Stream Deck 等）から送信される `F15` などのキーが `LLKHF_INJECTED` 判定で無視されていた不具合を修正
+            - AquaGemini 自身が送信する `Ctrl+C` / `Ctrl+V` のみを専用タグ（`dwExtraInfo`）で識別して無視するように変更
 
             ※ アプリ内の「設定」→「アップデート・更新履歴」から更新できます。
           releaseDraft: false

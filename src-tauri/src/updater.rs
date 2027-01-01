@@ -103,6 +103,9 @@ pub async fn check_for_updates(client: &reqwest::Client) -> Result<UpdateCheckRe
 
     if !response.status().is_success() {
         let code = response.status().as_u16();
+        if code == 403 || code == 429 {
+            return check_latest_via_web_redirect(client).await;
+        }
         return Err(format!("GitHub Releases の取得に失敗しました (HTTP {code})"));
     }
 
@@ -156,6 +159,59 @@ pub async fn check_for_updates(client: &reqwest::Client) -> Result<UpdateCheckRe
         has_update,
         latest,
         releases,
+    })
+}
+
+/// Fallback when unauthenticated GitHub REST API hits HTTP 403/429 rate limit.
+/// Resolves `github.com/.../releases/latest` (not subject to REST API rate limits).
+async fn check_latest_via_web_redirect(
+    client: &reqwest::Client,
+) -> Result<UpdateCheckResult, String> {
+    let latest_url = "https://github.com/japanesepianoman/aquagemini-windows/releases/latest";
+    let resp = client
+        .get(latest_url)
+        .header("User-Agent", format!("AquaGemini-Windows/{CURRENT_VERSION}"))
+        .send()
+        .await
+        .map_err(|e| format!("更新確認に失敗しました (フォールバック通信エラー): {e}"))?;
+
+    let final_url = resp.url().as_str().to_string();
+    let tag = final_url
+        .split("/releases/tag/")
+        .nth(1)
+        .map(|s| s.trim_end_matches('/').to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            "GitHub API のレート制限 (HTTP 403) に達しました。しばらく待ってから再試行してください。"
+                .to_string()
+        })?;
+
+    let version = normalize_version(&tag).to_string();
+    let newer = is_version_newer(&version, CURRENT_VERSION);
+    let installer_name = format!("AquaGemini_{version}_x64-setup.exe");
+    let installer_url = format!(
+        "https://github.com/japanesepianoman/aquagemini-windows/releases/download/{tag}/{installer_name}"
+    );
+
+    let info = ReleaseInfo {
+        tag_name: tag.clone(),
+        version: version.clone(),
+        name: format!("AquaGemini Windows {tag}"),
+        body: "GitHub API レート制限のため簡易モードで取得しました。詳細は Releases ページをご確認ください。".to_string(),
+        published_at: String::new(),
+        html_url: final_url,
+        installer_url: Some(installer_url),
+        installer_name: Some(installer_name),
+        installer_size: None,
+        is_newer: newer,
+    };
+
+    Ok(UpdateCheckResult {
+        current_version: CURRENT_VERSION.to_string(),
+        latest_version: Some(version),
+        has_update: newer,
+        latest: Some(info.clone()),
+        releases: vec![info],
     })
 }
 

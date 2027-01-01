@@ -71,12 +71,17 @@ struct ActiveSession {
     mute_cancelled: Arc<AtomicBool>,
 }
 
-fn restore_audio_and_play(session: &ActiveSession, cue: crate::sound::SoundCue) {
-    session.mute_cancelled.store(true, Ordering::SeqCst);
-    if let Some(guard) = session.mute_guard.lock().unwrap().take() {
+fn restore_audio_and_play(
+    mute_cancelled: &AtomicBool,
+    mute_guard: &Mutex<Option<MuteGuard>>,
+    play_sound: bool,
+    cue: crate::sound::SoundCue,
+) {
+    mute_cancelled.store(true, Ordering::SeqCst);
+    if let Some(guard) = mute_guard.lock().unwrap().take() {
         guard.restore();
     }
-    if session.settings_snapshot.sound_feedback {
+    if play_sound {
         crate::sound::play_cue(cue);
     }
 }
@@ -400,7 +405,12 @@ pub fn stop_and_transcribe(app: &AppHandle) {
             crate::input_win::set_clipboard_text(&orig);
         }
         // Unmute output FIRST, then play the cancel chime.
-        restore_audio_and_play(&session, crate::sound::SoundCue::Cancel);
+        restore_audio_and_play(
+            &session.mute_cancelled,
+            &session.mute_guard,
+            session.settings_snapshot.sound_feedback,
+            crate::sound::SoundCue::Cancel,
+        );
         let snap = OverlaySnapshot::default();
         *state.snapshot.lock().unwrap() = snap.clone();
         emit_snapshot(app, &snap);
@@ -409,7 +419,12 @@ pub fn stop_and_transcribe(app: &AppHandle) {
     }
 
     // Unmute output FIRST, then play the stop chime.
-    restore_audio_and_play(&session, crate::sound::SoundCue::Stop);
+    restore_audio_and_play(
+        &session.mute_cancelled,
+        &session.mute_guard,
+        session.settings_snapshot.sound_feedback,
+        crate::sound::SoundCue::Stop,
+    );
 
     let processing_snap = {
         let mut s = state.snapshot.lock().unwrap();
@@ -548,7 +563,12 @@ pub fn cancel_dictation(app: &AppHandle) {
     hide_overlay_if_idle(app);
 
     if let Some(session) = session_opt {
-        restore_audio_and_play(&session, crate::sound::SoundCue::Cancel);
+        restore_audio_and_play(
+            &session.mute_cancelled,
+            &session.mute_guard,
+            session.settings_snapshot.sound_feedback,
+            crate::sound::SoundCue::Cancel,
+        );
         if let Some(live_slot) = session.live {
             if let Some(h) = live_slot.lock().unwrap().take() {
                 h.cancel();

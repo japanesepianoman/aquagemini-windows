@@ -1,4 +1,5 @@
-use crate::audio::{encode_wav_16k_mono, CaptureSession};
+use crate::audio::{encode_wav_16k_mono, has_speech, CaptureSession};
+use crate::audio_mute::MuteGuard;
 use crate::gemini::{transcribe_wav, LiveTranscribeHandle, TranscriptionParams};
 use crate::input_win::{
     capture_selected_text, get_active_window_title, paste_text_into_active_window,
@@ -9,6 +10,7 @@ use crate::storage::{
     PersistedData, TranscriptionHistoryItem,
 };
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
@@ -65,6 +67,18 @@ struct ActiveSession {
     settings_snapshot: AppSettings,
     hands_free: bool,
     paste_on_finish: bool,
+    mute_guard: Arc<Mutex<Option<MuteGuard>>>,
+    mute_cancelled: Arc<AtomicBool>,
+}
+
+fn restore_audio_and_play(session: &ActiveSession, cue: crate::sound::SoundCue) {
+    session.mute_cancelled.store(true, Ordering::SeqCst);
+    if let Some(guard) = session.mute_guard.lock().unwrap().take() {
+        guard.restore();
+    }
+    if session.settings_snapshot.sound_feedback {
+        crate::sound::play_cue(cue);
+    }
 }
 
 pub struct AppState {
@@ -496,9 +510,7 @@ pub fn cancel_dictation(app: &AppHandle) {
     hide_overlay_if_idle(app);
 
     if let Some(session) = session_opt {
-        if session.settings_snapshot.sound_feedback {
-            crate::sound::play_cue(crate::sound::SoundCue::Cancel);
-        }
+        restore_audio_and_play(&session, crate::sound::SoundCue::Cancel);
         if let Some(live_slot) = session.live {
             if let Some(h) = live_slot.lock().unwrap().take() {
                 h.cancel();

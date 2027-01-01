@@ -1,4 +1,5 @@
 mod audio;
+mod audio_mute;
 mod gemini;
 mod input_win;
 mod sound;

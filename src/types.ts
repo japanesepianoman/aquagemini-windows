@@ -38,6 +38,7 @@ export interface AppSettings {
   autoPaste: boolean;
   restoreClipboard: boolean;
   soundFeedback: boolean;
+  muteAudioWhileRecording: boolean;
   silenceThreshold: number;
 }
 

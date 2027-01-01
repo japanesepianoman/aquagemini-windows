@@ -150,6 +150,16 @@ fn cancel_wav() -> &'static Vec<u8> {
 }
 
 pub fn play_cue(cue: SoundCue) {
+    play_cue_inner(cue, false);
+}
+
+/// Plays a cue synchronously so callers can wait until the chime finishes
+/// (for example, before muting the default output device).
+pub fn play_cue_sync(cue: SoundCue) {
+    play_cue_inner(cue, true);
+}
+
+fn play_cue_inner(cue: SoundCue, sync: bool) {
     let wav = match cue {
         SoundCue::Start => start_wav(),
         SoundCue::Stop => stop_wav(),
@@ -159,20 +169,21 @@ pub fn play_cue(cue: SoundCue) {
     #[cfg(windows)]
     {
         use windows_sys::Win32::Media::Audio::{
-            PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT,
+            PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT, SND_SYNC,
         };
+        let mode = if sync { SND_SYNC } else { SND_ASYNC };
         unsafe {
             PlaySoundW(
                 wav.as_ptr() as *const u16,
                 std::ptr::null_mut(),
-                SND_MEMORY | SND_ASYNC | SND_NODEFAULT,
+                SND_MEMORY | mode | SND_NODEFAULT,
             );
         }
     }
 
     #[cfg(not(windows))]
     {
-        let _ = wav;
+        let _ = (wav, sync);
     }
 }
 

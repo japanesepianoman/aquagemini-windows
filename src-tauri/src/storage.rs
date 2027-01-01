@@ -75,6 +75,7 @@ pub struct AppSettings {
     pub auto_paste: bool,
     pub restore_clipboard: bool,
     pub sound_feedback: bool,
+    pub mute_audio_while_recording: bool,
     pub silence_threshold: f32,
 }
 
@@ -97,6 +98,7 @@ impl Default for AppSettings {
             auto_paste: true,
             restore_clipboard: true,
             sound_feedback: true,
+            mute_audio_while_recording: true,
             silence_threshold: 0.014,
         }
     }

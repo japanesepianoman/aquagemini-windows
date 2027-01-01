@@ -254,7 +254,7 @@ export function SettingsScreen({
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <span className="card-title">アップデート・更新履歴</span>
             <span className="badge">
-              現在 v{updateInfo?.currentVersion ?? "0.1.6"}
+              現在 v{updateInfo?.currentVersion ?? "0.1.7"}
             </span>
             {updateInfo?.hasUpdate && updateInfo.latestVersion && (
               <span className="badge aqua">
@@ -572,6 +572,24 @@ export function SettingsScreen({
               onUpdateSettings({ soundFeedback: !settings.soundFeedback })
             }
             aria-label="音声フィードバック音切替"
+          />
+        </div>
+
+        <div className="toggle-row">
+          <div>
+            <div className="toggle-title">録音中はバックグラウンド音声をミュート</div>
+            <div className="toggle-sub">
+              開始チャイム再生後にスピーカー出力をミュートし、終了／キャンセル時に解除してから停止チャイムを鳴らします（元々ミュート時は維持）。
+            </div>
+          </div>
+          <button
+            className={`switch ${settings.muteAudioWhileRecording ? "on" : ""}`}
+            onClick={() =>
+              onUpdateSettings({
+                muteAudioWhileRecording: !settings.muteAudioWhileRecording,
+              })
+            }
+            aria-label="録音中ミュート切替"
           />
         </div>
 

@@ -15,7 +15,7 @@ use state::{
 };
 use std::sync::Arc;
 use storage::{sanitize_vocabulary, AppSettings, ReplacementRule, TranscriptionHistoryItem};
-use tauri::{AppHandle, Manager, State, WindowEvent};
+use tauri::{AppHandle, State, WindowEvent};
 use uuid::Uuid;
 
 #[tauri::command]

@@ -319,6 +319,9 @@ pub fn start_dictation(
         target_app: target_app.clone(),
     };
 
+    let mute_guard = Arc::new(Mutex::new(None::<MuteGuard>));
+    let mute_cancelled = Arc::new(AtomicBool::new(false));
+
     *state.active.lock().unwrap() = Some(ActiveSession {
         capture,
         live: live_handle_slot,
@@ -329,14 +332,41 @@ pub fn start_dictation(
         settings_snapshot: settings.clone(),
         hands_free,
         paste_on_finish,
+        mute_guard: Arc::clone(&mute_guard),
+        mute_cancelled: Arc::clone(&mute_cancelled),
     });
 
     *state.snapshot.lock().unwrap() = snap.clone();
     emit_snapshot(app, &snap);
     show_overlay(app, &settings);
-    if settings.sound_feedback {
+
+    if settings.mute_audio_while_recording {
+        let guard_slot = Arc::clone(&mute_guard);
+        let cancelled = Arc::clone(&mute_cancelled);
+        let play_start = settings.sound_feedback;
+        std::thread::Builder::new()
+            .name("aquagemini-start-chime-mute".to_string())
+            .spawn(move || {
+                if play_start {
+                    // Finish playing the start chime before muting output.
+                    crate::sound::play_cue_sync(crate::sound::SoundCue::Start);
+                }
+                if cancelled.load(Ordering::SeqCst) {
+                    return;
+                }
+                let guard = MuteGuard::acquire();
+                // Double-check after acquiring in case recording stopped during acquisition.
+                if cancelled.load(Ordering::SeqCst) {
+                    guard.restore();
+                } else {
+                    *guard_slot.lock().unwrap() = Some(guard);
+                }
+            })
+            .ok();
+    } else if settings.sound_feedback {
         crate::sound::play_cue(crate::sound::SoundCue::Start);
     }
+
     Ok(())
 }
 
@@ -351,27 +381,35 @@ pub fn stop_and_transcribe(app: &AppHandle) {
     let duration_ms = session.started_at.elapsed().as_millis() as u64;
     let output = session.capture.stop();
 
-    // Cancel immediately on silence or ultra-short accidental tap
-    let is_silent = output.pcm_i16.len() < 2_400
-        || output.max_rms < session.settings_snapshot.silence_threshold;
-    if is_silent && session.live.is_none() {
-        if session.settings_snapshot.sound_feedback {
-            crate::sound::play_cue(crate::sound::SoundCue::Cancel);
+    // Cancel immediately on silence, ambient-only noise, or ultra-short accidental tap
+    let has_live_preview = {
+        let s = state.snapshot.lock().unwrap();
+        !s.preview_final.trim().is_empty() || !s.preview_interim.trim().is_empty()
+    };
+    let is_silent = !has_live_preview
+        && (output.pcm_i16.len() < 2_400
+            || output.max_rms < session.settings_snapshot.silence_threshold
+            || !has_speech(&output.pcm_i16, session.settings_snapshot.silence_threshold));
+    if is_silent {
+        if let Some(live_slot) = session.live {
+            if let Some(h) = live_slot.lock().unwrap().take() {
+                h.cancel();
+            }
         }
-        let snap = OverlaySnapshot {
-            phase: DictationPhase::Idle,
-            status_message: "無音のためキャンセルしました".to_string(),
-            ..Default::default()
-        };
+        if let Some(orig) = session.original_clipboard {
+            crate::input_win::set_clipboard_text(&orig);
+        }
+        // Unmute output FIRST, then play the cancel chime.
+        restore_audio_and_play(&session, crate::sound::SoundCue::Cancel);
+        let snap = OverlaySnapshot::default();
         *state.snapshot.lock().unwrap() = snap.clone();
         emit_snapshot(app, &snap);
         hide_overlay_if_idle(app);
         return;
     }
 
-    if session.settings_snapshot.sound_feedback {
-        crate::sound::play_cue(crate::sound::SoundCue::Stop);
-    }
+    // Unmute output FIRST, then play the stop chime.
+    restore_audio_and_play(&session, crate::sound::SoundCue::Stop);
 
     let processing_snap = {
         let mut s = state.snapshot.lock().unwrap();

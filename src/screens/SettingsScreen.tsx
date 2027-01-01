@@ -254,7 +254,7 @@ export function SettingsScreen({
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <span className="card-title">アップデート・更新履歴</span>
             <span className="badge">
-              現在 v{updateInfo?.currentVersion ?? "0.1.9"}
+              現在 v{updateInfo?.currentVersion ?? "0.1.10"}
             </span>
             {updateInfo?.hasUpdate && updateInfo.latestVersion && (
               <span className="badge aqua">
@@ -650,6 +650,45 @@ export function SettingsScreen({
               <option value="TOP_CENTER">画面上部中央</option>
               <option value="BOTTOM_RIGHT">画面右下</option>
             </select>
+          </div>
+        </div>
+
+        <div style={{ marginBottom: 14, padding: "11px 13px", background: "var(--bg-elevated)", borderRadius: 10, border: "1px solid var(--border)" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <label className="label" style={{ marginBottom: 0 }}>ライブテキストの文字サイズ</label>
+              <span className="badge aqua">{settings.liveFontSize ?? 15}px</span>
+            </div>
+            <button
+              className="btn btn-sm"
+              onClick={() => api.previewOverlay().catch((e) => onNotify(String(e)))}
+            >
+              オーバーレイで確認
+            </button>
+          </div>
+          <input
+            type="range"
+            min={12}
+            max={28}
+            step={1}
+            value={settings.liveFontSize ?? 15}
+            onChange={(e) =>
+              onUpdateSettings({ liveFontSize: Number(e.target.value) })
+            }
+            style={{ width: "100%", accentColor: "var(--aqua)", cursor: "pointer" }}
+          />
+          <div
+            style={{
+              marginTop: 8,
+              padding: "6px 10px",
+              borderRadius: 8,
+              background: "var(--bg-deep)",
+              fontSize: `${settings.liveFontSize ?? 15}px`,
+              lineHeight: 1.45,
+              color: "var(--text-primary)",
+            }}
+          >
+            プレビュー：<span style={{ color: "var(--aqua)" }}>話した文字がこの大きさで表示されます</span>
           </div>
         </div>
 

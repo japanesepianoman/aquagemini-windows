@@ -38,6 +38,7 @@ pub struct OverlaySnapshot {
     pub preview_interim: String,
     pub status_message: String,
     pub target_app: Option<String>,
+    pub live_font_size: u32,
 }
 
 impl Default for OverlaySnapshot {
@@ -53,6 +54,7 @@ impl Default for OverlaySnapshot {
             preview_interim: String::new(),
             status_message: String::new(),
             target_app: None,
+            live_font_size: 15,
         }
     }
 }
@@ -144,8 +146,8 @@ pub fn position_overlay_window(app: &AppHandle, position: OverlayPosition) {
     let mon_size = monitor.size();
     let mon_pos = monitor.position();
     let win_size = win.outer_size().unwrap_or(tauri::PhysicalSize {
-        width: 380,
-        height: 120,
+        width: 460,
+        height: 170,
     });
     let margin = 44_i32;
 
@@ -322,6 +324,7 @@ pub fn start_dictation(
             "聞き取り中…".to_string()
         },
         target_app: target_app.clone(),
+        live_font_size: settings.live_font_size.clamp(12, 28),
     };
 
     let mute_guard = Arc::new(Mutex::new(None::<MuteGuard>));

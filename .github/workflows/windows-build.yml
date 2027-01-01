@@ -51,10 +51,9 @@ jobs:
           releaseBody: |
             AquaGemini for Windows v__VERSION__ の自動ビルドです。
 
-            ### 主な変更点 (v0.1.9)
-            - Edit Mode の選択テキスト検出を、裏での `Ctrl+C` 送信から **Windows UI Automation API（`IUIAutomationTextPattern::GetSelection`）** へ置き換え
-            - `Ctrl+C` を一切送らないため、サクラエディタや VS Code 等で未選択の行が誤ってコピー・編集対象になる問題が根本解消
-            - `TextPattern` 非対応アプリでは安全に通常の音声入力として動作（Edit Mode 既定値をオンに復帰）
+            ### 主な変更点 (v0.1.10)
+            - ライブテキスト（リアルタイム字幕）の文字サイズを設定画面から変更できるスライダー（12px〜28px、既定 15px）を追加
+            - 大きめの文字サイズでも見やすいようオーバーレイ表示領域（460×170）とプレビュー表示を拡張
 
             ※ アプリ内の「設定」→「アップデート・更新履歴」から更新できます。
           releaseDraft: false

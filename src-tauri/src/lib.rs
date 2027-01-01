@@ -179,17 +179,14 @@ fn preview_overlay(app: AppHandle, state: State<'_, Arc<AppState>>) {
         phase: state::DictationPhase::Recording,
         is_edit_mode: false,
         selected_chars: 0,
-        is_live: settings.realtime_mode,
+        is_live: true,
         hands_free: false,
         level: 0.45,
-        preview_final: if settings.realtime_mode {
-            "ここにリアルタイム字幕が表示されます".to_string()
-        } else {
-            String::new()
-        },
-        preview_interim: String::new(),
+        preview_final: "ここにリアルタイム字幕が表示されます".to_string(),
+        preview_interim: "（サイズ確認）".to_string(),
         status_message: "オーバーレイ表示テスト".to_string(),
         target_app: None,
+        live_font_size: settings.live_font_size.clamp(12, 28),
     };
     emit_snapshot(&app, &snap);
     show_overlay(&app, &settings);

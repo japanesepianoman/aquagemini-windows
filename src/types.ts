@@ -39,6 +39,7 @@ export interface AppSettings {
   restoreClipboard: boolean;
   soundFeedback: boolean;
   muteAudioWhileRecording: boolean;
+  liveFontSize: number;
   silenceThreshold: number;
 }
 
@@ -53,6 +54,7 @@ export interface OverlaySnapshot {
   previewInterim: string;
   statusMessage: string;
   targetApp: string | null;
+  liveFontSize: number;
 }
 
 export interface TranscriptEventPayload {

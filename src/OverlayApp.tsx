@@ -14,6 +14,7 @@ const INITIAL_SNAPSHOT: OverlaySnapshot = {
   previewInterim: "",
   statusMessage: "",
   targetApp: null,
+  liveFontSize: 15,
 };
 
 const BAR_WEIGHTS = [0.45, 0.78, 1.0, 0.72, 0.42];
@@ -55,6 +56,8 @@ export function OverlayApp() {
     snap.isLive &&
     (snap.previewFinal.length > 0 || snap.previewInterim.length > 0);
 
+  const fontSize = Math.min(28, Math.max(12, snap.liveFontSize || 15));
+
   const pillClasses = [
     "overlay-pill",
     snap.phase === "RECORDING" ? "recording" : "",
@@ -69,7 +72,11 @@ export function OverlayApp() {
   return (
     <div className="overlay-root">
       {showCaption && (
-        <div className="overlay-caption" ref={captionRef}>
+        <div
+          className="overlay-caption"
+          ref={captionRef}
+          style={{ fontSize: `${fontSize}px` }}
+        >
           <span>{snap.previewFinal}</span>
           <span className="interim">{snap.previewInterim}</span>
         </div>

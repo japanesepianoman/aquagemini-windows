@@ -616,6 +616,7 @@ body.overlay-body #root {
 }
 
 .overlay-caption {
+  display: block;
   max-width: 640px;
   width: fit-content;
   min-width: 180px;
@@ -632,7 +633,27 @@ body.overlay-body #root {
   color: var(--text-primary);
   backdrop-filter: blur(16px);
   word-break: break-word;
-  transition: max-width 0.15s ease, padding 0.15s ease;
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    display 0.18s ease,
+    opacity 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    padding 0.15s ease;
+  transition-behavior: allow-discrete;
+}
+
+@starting-style {
+  .overlay-caption {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.overlay-caption[hidden] {
+  display: none;
+  opacity: 0;
+  transform: translateY(6px);
 }
 
 .overlay-caption::-webkit-scrollbar {
@@ -664,6 +685,23 @@ body.overlay-body #root {
     0 8px 22px rgba(0, 0, 0, 0.42),
     0 0 0 1px rgba(56, 189, 248, 0.16);
   backdrop-filter: blur(18px);
+  opacity: 1;
+  transform: translateY(0);
+  animation: overlay-fade-in 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    padding 0.18s ease,
+    min-width 0.18s ease,
+    border-color 0.18s ease,
+    box-shadow 0.2s ease;
+}
+
+@starting-style {
+  .overlay-pill {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 
 .overlay-pill.recording {
@@ -766,8 +804,75 @@ body.overlay-body #root {
   border-top-color: var(--edit);
 }
 
+@keyframes overlay-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay-caption,
+  .overlay-pill {
+    transform: none;
+    animation: none;
+    transition-duration: 0.1s;
+  }
+
+  @starting-style {
+    .overlay-caption,
+    .overlay-pill {
+      transform: none;
+    }
+  }
+
+  .overlay-caption[hidden] {
+    transform: none;
+  }
+}
+
+/* Input Stats Mini-Dashboard & Privacy Notice */
+.stat-tile {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 11px 13px;
+  min-width: 0;
+}
+
+.stat-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.stat-value {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+  color: var(--text-primary);
+}
+
+.stat-value.accent {
+  color: var(--aqua);
+}
+
+.privacy-banner {
+  border-color: var(--edit-border);
+  background: linear-gradient(135deg, rgba(167, 139, 250, 0.1), rgba(17, 20, 27, 0.96));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sidebar-privacy-row {
+  padding: 0 6px 10px;
 }

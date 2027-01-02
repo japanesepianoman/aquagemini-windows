@@ -3,17 +3,18 @@ use crate::audio_mute::MuteGuard;
 use crate::gemini::{transcribe_wav, LiveTranscribeHandle, TranscriptionParams};
 use crate::input_win::{
     capture_selected_text, get_active_window_title, paste_text_into_active_window,
-    reset_hotkey_session_flags,
+    reset_hotkey_session_flags, send_ctrl_enter, send_enter,
 };
 use crate::storage::{
     load_data, make_history_item, push_history, save_data, AppSettings, OverlayPosition,
     PersistedData, TranscriptionHistoryItem,
 };
+use crate::voice_cmd::{parse_voice_send_command, SendAction};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -40,6 +41,8 @@ pub struct OverlaySnapshot {
     pub target_app: Option<String>,
     pub live_font_size: u32,
     pub live_box_width: u32,
+    pub live_box_height: u32,
+    pub max_overlay_width: u32,
 }
 
 impl Default for OverlaySnapshot {
@@ -57,6 +60,8 @@ impl Default for OverlaySnapshot {
             target_app: None,
             live_font_size: 15,
             live_box_width: 640,
+            live_box_height: 156,
+            max_overlay_width: 920,
         }
     }
 }
@@ -123,6 +128,14 @@ impl AppState {
         self.snapshot.lock().unwrap().clone()
     }
 
+    pub fn set_snapshot(&self, snap: OverlaySnapshot) {
+        *self.snapshot.lock().unwrap() = snap;
+    }
+
+    pub fn is_recording_active(&self) -> bool {
+        self.active.lock().unwrap().is_some()
+    }
+
     pub fn update_data<F>(&self, f: F) -> Result<PersistedData, String>
     where
         F: FnOnce(&mut PersistedData),
@@ -138,38 +151,105 @@ pub fn emit_snapshot(app: &AppHandle, snap: &OverlaySnapshot) {
     let _ = app.emit("aquagemini://state", snap);
 }
 
+pub fn compute_monitor_safe_width(app: &AppHandle) -> u32 {
+    let Some(win) = app.get_webview_window("overlay") else {
+        return 920;
+    };
+    let monitor = win
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| win.primary_monitor().ok().flatten());
+    let Some(monitor) = monitor else {
+        return 920;
+    };
+    let scale = monitor.scale_factor().max(0.5);
+    let mon_logical_w = (monitor.size().width as f64 / scale).round() as i32;
+    (mon_logical_w - 48).clamp(320, 920) as u32
+}
+
 pub fn position_overlay_window(app: &AppHandle, position: OverlayPosition) {
     let Some(win) = app.get_webview_window("overlay") else {
         return;
     };
-    let Ok(Some(monitor)) = win.current_monitor().or_else(|_| win.primary_monitor()) else {
+    let monitor = win
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| win.primary_monitor().ok().flatten());
+    let Some(monitor) = monitor else {
         return;
     };
+    let scale = monitor.scale_factor().max(0.5);
     let mon_size = monitor.size();
     let mon_pos = monitor.position();
+    let mon_logical_w = (mon_size.width as f64 / scale).floor();
+    let desired_logical_w = mon_logical_w.clamp(320.0, 960.0);
+
+    let initial_size = win.outer_size().unwrap_or(tauri::PhysicalSize {
+        width: 960,
+        height: 340,
+    });
+    let current_logical_w = initial_size.width as f64 / scale;
+    if (current_logical_w - desired_logical_w).abs() > 2.0 {
+        let _ = win.set_size(LogicalSize::new(desired_logical_w, 340.0));
+    }
+
     let win_size = win.outer_size().unwrap_or(tauri::PhysicalSize {
         width: 960,
-        height: 260,
+        height: 340,
     });
     let _ = win.set_ignore_cursor_events(true);
     let margin = 44_i32;
 
-    let (x, y) = match position {
+    let mon_w = mon_size.width as i32;
+    let mon_h = mon_size.height as i32;
+    let win_w = win_size.width as i32;
+    let win_h = win_size.height as i32;
+
+    let (raw_x, raw_y) = match position {
         OverlayPosition::BottomCenter => (
-            mon_pos.x + (mon_size.width as i32 - win_size.width as i32) / 2,
-            mon_pos.y + mon_size.height as i32 - win_size.height as i32 - margin,
+            mon_pos.x + (mon_w - win_w) / 2,
+            mon_pos.y + mon_h - win_h - margin,
         ),
         OverlayPosition::TopCenter => (
-            mon_pos.x + (mon_size.width as i32 - win_size.width as i32) / 2,
+            mon_pos.x + (mon_w - win_w) / 2,
             mon_pos.y + 32,
         ),
         OverlayPosition::BottomRight => (
-            mon_pos.x + mon_size.width as i32 - win_size.width as i32 - 24,
-            mon_pos.y + mon_size.height as i32 - win_size.height as i32 - margin,
+            mon_pos.x + mon_w - win_w - 24,
+            mon_pos.y + mon_h - win_h - margin,
         ),
     };
 
+    let x = if win_w >= mon_w {
+        mon_pos.x + (mon_w - win_w) / 2
+    } else {
+        raw_x.clamp(mon_pos.x, mon_pos.x + mon_w - win_w)
+    };
+    let y = if win_h >= mon_h {
+        mon_pos.y
+    } else {
+        raw_y.clamp(mon_pos.y, mon_pos.y + mon_h - win_h)
+    };
+
     let _ = win.set_position(PhysicalPosition::new(x, y));
+}
+
+pub fn sync_overlay_appearance(app: &AppHandle) {
+    let state = app.state::<Arc<AppState>>();
+    let settings = state.settings();
+    position_overlay_window(app, settings.overlay_position);
+    let max_w = compute_monitor_safe_width(app);
+    let snap = {
+        let mut s = state.snapshot.lock().unwrap();
+        s.live_font_size = settings.live_font_size.clamp(12, 28);
+        s.live_box_width = settings.live_box_width.clamp(360, 920);
+        s.live_box_height = settings.live_box_height.clamp(96, 280);
+        s.max_overlay_width = max_w;
+        s.clone()
+    };
+    emit_snapshot(app, &snap);
 }
 
 pub fn show_overlay(app: &AppHandle, settings: &AppSettings) {
@@ -329,6 +409,8 @@ pub fn start_dictation(
         target_app: target_app.clone(),
         live_font_size: settings.live_font_size.clamp(12, 28),
         live_box_width: settings.live_box_width.clamp(360, 920),
+        live_box_height: settings.live_box_height.clamp(96, 280),
+        max_overlay_width: compute_monitor_safe_width(app),
     };
 
     let mute_guard = Arc::new(Mutex::new(None::<MuteGuard>));
@@ -493,8 +575,26 @@ pub fn stop_and_transcribe(app: &AppHandle) {
 
         match result {
             Ok(text) => {
-                let final_text = text.trim().to_string();
-                if final_text.is_empty() && session.source_text.is_none() {
+                let raw_text = text.trim().to_string();
+                let (final_text, send_action) = if settings.voice_send_enabled
+                    && settings.auto_paste
+                    && session.source_text.is_none()
+                    && session.paste_on_finish
+                {
+                    let parsed = parse_voice_send_command(
+                        &raw_text,
+                        &settings.send_enter_keyword,
+                        &settings.send_ctrl_enter_keyword,
+                    );
+                    (parsed.text, parsed.action)
+                } else {
+                    (raw_text, SendAction::None)
+                };
+
+                if final_text.is_empty()
+                    && send_action == SendAction::None
+                    && session.source_text.is_none()
+                {
                     let idle = OverlaySnapshot::default();
                     *st.snapshot.lock().unwrap() = idle.clone();
                     emit_snapshot(&app_clone, &idle);
@@ -502,42 +602,64 @@ pub fn stop_and_transcribe(app: &AppHandle) {
                     return;
                 }
 
-                // Record history
-                let item = make_history_item(
-                    final_text.clone(),
-                    session.source_text.clone(),
-                    session.target_app.clone(),
-                    duration_ms,
-                    settings.mode,
-                    settings.realtime_mode,
-                );
-                let _ = st.update_data(|d| {
-                    push_history(&mut d.history, item.clone());
-                });
+                // Record history unless Privacy Mode is enabled
+                if !settings.privacy_mode && !final_text.is_empty() {
+                    let item = make_history_item(
+                        final_text.clone(),
+                        session.source_text.clone(),
+                        session.target_app.clone(),
+                        duration_ms,
+                        settings.mode,
+                        settings.realtime_mode,
+                    );
+                    let _ = st.update_data(|d| {
+                        push_history(&mut d.history, item.clone());
+                    });
+                }
+
                 let _ = app_clone.emit("aquagemini://transcript", serde_json::json!({
                     "text": final_text,
                     "isEditMode": session.source_text.is_some(),
                     "pasteOnFinish": session.paste_on_finish,
                 }));
 
-                // Auto-paste into active app
+                // Auto-paste into active app (and trigger voice-send Enter / Ctrl+Enter if matched)
                 if session.paste_on_finish && settings.auto_paste {
                     let _ = paste_text_into_active_window(
                         &final_text,
                         session.original_clipboard,
                         settings.restore_clipboard,
                     );
+                    match send_action {
+                        SendAction::Enter => {
+                            tokio::time::sleep(Duration::from_millis(45)).await;
+                            send_enter();
+                        }
+                        SendAction::CtrlEnter => {
+                            tokio::time::sleep(Duration::from_millis(45)).await;
+                            send_ctrl_enter();
+                        }
+                        SendAction::None => {}
+                    }
                 }
+
+                let status_message = match send_action {
+                    SendAction::Enter => "送信しました (Enter)".to_string(),
+                    SendAction::CtrlEnter => "送信しました (Ctrl+Enter)".to_string(),
+                    SendAction::None => {
+                        if session.source_text.is_some() {
+                            "編集を反映しました".to_string()
+                        } else {
+                            "入力しました".to_string()
+                        }
+                    }
+                };
 
                 let done = OverlaySnapshot {
                     phase: DictationPhase::Done,
                     is_edit_mode: session.source_text.is_some(),
                     preview_final: final_text,
-                    status_message: if session.source_text.is_some() {
-                        "編集を反映しました".to_string()
-                    } else {
-                        "入力しました".to_string()
-                    },
+                    status_message,
                     ..Default::default()
                 };
                 *st.snapshot.lock().unwrap() = done.clone();

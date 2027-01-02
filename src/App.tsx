@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import {
   BookIcon,
@@ -40,7 +40,13 @@ const DEFAULT_SETTINGS: AppSettings = {
   muteAudioWhileRecording: true,
   liveFontSize: 15,
   liveBoxWidth: 640,
+  liveBoxHeight: 156,
   silenceThreshold: 0.014,
+  launchAtStartup: false,
+  privacyMode: false,
+  voiceSendEnabled: true,
+  sendEnterKeyword: "送信して",
+  sendCtrlEnterKeyword: "コントロール送信",
 };
 
 const DEFAULT_SNAPSHOT: OverlaySnapshot = {
@@ -56,6 +62,8 @@ const DEFAULT_SNAPSHOT: OverlaySnapshot = {
   targetApp: null,
   liveFontSize: 15,
   liveBoxWidth: 640,
+  liveBoxHeight: 156,
+  maxOverlayWidth: 920,
 };
 
 export function App() {
@@ -67,6 +75,15 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+
+  const settingsRef = useRef<AppSettings>(DEFAULT_SETTINGS);
+  const saveSeqRef = useRef(0);
+
+  const applySettings = (next: AppSettings) => {
+    const merged: AppSettings = { ...DEFAULT_SETTINGS, ...next };
+    settingsRef.current = merged;
+    setSettings(merged);
+  };
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -97,16 +114,24 @@ export function App() {
   };
 
   useEffect(() => {
-    api.getSettings().then(setSettings).catch(() => {});
+    api
+      .getSettings()
+      .then((s) => applySettings(s))
+      .catch(() => {});
     api.getHistory().then(setHistory).catch(() => {});
-    api.getOverlaySnapshot().then(setSnapshot).catch(() => {});
+    api
+      .getOverlaySnapshot()
+      .then((s) => setSnapshot({ ...DEFAULT_SNAPSHOT, ...s }))
+      .catch(() => {});
     // Background update check on startup
     runUpdateCheck(true);
 
     let unState: (() => void) | undefined;
     let unTranscript: (() => void) | undefined;
 
-    api.onState((snap) => setSnapshot(snap)).then((fn) => (unState = fn));
+    api
+      .onState((snap) => setSnapshot({ ...DEFAULT_SNAPSHOT, ...snap }))
+      .then((fn) => (unState = fn));
     api
       .onTranscript((payload) => {
         api.getHistory().then(setHistory).catch(() => {});
@@ -124,11 +149,15 @@ export function App() {
   }, []);
 
   const updateSettings = async (patch: Partial<AppSettings>) => {
-    const next: AppSettings = { ...settings, ...patch };
+    const next: AppSettings = { ...settingsRef.current, ...patch };
+    settingsRef.current = next;
     setSettings(next);
+    const seq = ++saveSeqRef.current;
     try {
       const saved = await api.saveSettings(next);
-      setSettings(saved);
+      if (seq === saveSeqRef.current) {
+        applySettings(saved);
+      }
     } catch (e) {
       notify(`設定の保存に失敗しました: ${String(e)}`);
     }
@@ -136,22 +165,38 @@ export function App() {
 
   const handleAddTerm = async (term: string) => {
     const list = await api.addVocabularyTerm(term);
-    setSettings((prev) => ({ ...prev, customVocabulary: list }));
+    setSettings((prev) => {
+      const next = { ...prev, customVocabulary: list };
+      settingsRef.current = next;
+      return next;
+    });
   };
 
   const handleRemoveTerm = async (term: string) => {
     const list = await api.removeVocabularyTerm(term);
-    setSettings((prev) => ({ ...prev, customVocabulary: list }));
+    setSettings((prev) => {
+      const next = { ...prev, customVocabulary: list };
+      settingsRef.current = next;
+      return next;
+    });
   };
 
   const handleAddRule = async (from: string, to: string) => {
     const rules = await api.addReplacementRule(from, to);
-    setSettings((prev) => ({ ...prev, replacements: rules }));
+    setSettings((prev) => {
+      const next = { ...prev, replacements: rules };
+      settingsRef.current = next;
+      return next;
+    });
   };
 
   const handleRemoveRule = async (id: string) => {
     const rules = await api.removeReplacementRule(id);
-    setSettings((prev) => ({ ...prev, replacements: rules }));
+    setSettings((prev) => {
+      const next = { ...prev, replacements: rules };
+      settingsRef.current = next;
+      return next;
+    });
   };
 
   const handleDeleteHistory = async (id: string) => {
@@ -220,6 +265,20 @@ export function App() {
           </button>
         </nav>
 
+        {settings.privacyMode && (
+          <div
+            className="sidebar-privacy-row"
+            title="プライバシーモード有効（履歴を保存しません）"
+          >
+            <span
+              className="badge edit"
+              style={{ width: "100%", justifyContent: "center", fontSize: 10.5 }}
+            >
+              PRIVACY · 履歴非保存
+            </span>
+          </div>
+        )}
+
         <div className="sidebar-footer">
           <span>
             <span className={`status-dot ${hasApiKey ? "" : "warn"}`} />
@@ -237,7 +296,7 @@ export function App() {
             }}
             title="アップデートと更新履歴を確認"
           >
-            v{updateInfo?.currentVersion ?? "0.1.11"}
+            v{updateInfo?.currentVersion ?? "0.1.12"}
           </button>
         </div>
       </aside>
@@ -247,6 +306,7 @@ export function App() {
           <HomeScreen
             settings={settings}
             snapshot={snapshot}
+            history={history}
             padText={padText}
             onPadTextChange={setPadText}
             onUpdateSettings={updateSettings}
@@ -266,6 +326,7 @@ export function App() {
         {tab === "history" && (
           <HistoryScreen
             history={history}
+            privacyMode={settings.privacyMode}
             onDeleteItem={handleDeleteHistory}
             onClearAll={handleClearHistory}
             onNotify={notify}

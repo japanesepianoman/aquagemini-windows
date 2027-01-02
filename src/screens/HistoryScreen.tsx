@@ -5,6 +5,7 @@ import type { TranscriptionHistoryItem } from "../types";
 
 interface HistoryScreenProps {
   history: TranscriptionHistoryItem[];
+  privacyMode: boolean;
   onDeleteItem: (id: string) => Promise<void>;
   onClearAll: () => Promise<void>;
   onNotify: (msg: string) => void;
@@ -18,6 +19,7 @@ function formatTime(ts: number): string {
 
 export function HistoryScreen({
   history,
+  privacyMode,
   onDeleteItem,
   onClearAll,
   onNotify,
@@ -56,6 +58,20 @@ export function HistoryScreen({
           </button>
         )}
       </div>
+
+      {privacyMode && (
+        <div className="card privacy-banner">
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 600, color: "var(--edit)" }}>
+              プライバシーモードがオンになっています
+            </div>
+            <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 2 }}>
+              新しい文字起こし・音声編集結果は履歴に保存されません（既存の履歴は引き続き閲覧できます）。
+            </div>
+          </div>
+          <span className="badge edit">PRIVACY ON</span>
+        </div>
+      )}
 
       <div className="card" style={{ padding: "12px 14px" }}>
         <input

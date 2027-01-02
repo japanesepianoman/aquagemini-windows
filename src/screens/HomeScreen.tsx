@@ -1,11 +1,16 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { api } from "../api";
 import { MicIcon, StopIcon, WaveIcon } from "../components/Icons";
-import type { AppSettings, OverlaySnapshot } from "../types";
+import type {
+  AppSettings,
+  OverlaySnapshot,
+  TranscriptionHistoryItem,
+} from "../types";
 
 interface HomeScreenProps {
   settings: AppSettings;
   snapshot: OverlaySnapshot;
+  history: TranscriptionHistoryItem[];
   padText: string;
   onPadTextChange: (val: string) => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
@@ -13,9 +18,19 @@ interface HomeScreenProps {
   onNotify: (msg: string) => void;
 }
 
+const TYPING_CHARS_PER_MIN = 120;
+
+function formatSavedDuration(savedSec: number): string {
+  if (savedSec <= 0) return "0 秒";
+  if (savedSec < 60) return `約 ${savedSec} 秒`;
+  if (savedSec < 3600) return `約 ${Math.round(savedSec / 60)} 分`;
+  return `約 ${(savedSec / 3600).toFixed(1)} 時間`;
+}
+
 export function HomeScreen({
   settings,
   snapshot,
+  history,
   padText,
   onPadTextChange,
   onUpdateSettings,
@@ -26,6 +41,23 @@ export function HomeScreen({
   const hasApiKey = settings.apiKey.trim().length > 0;
   const isRecording = snapshot.phase === "RECORDING";
   const isProcessing = snapshot.phase === "PROCESSING";
+
+  const stats = useMemo(() => {
+    const count = history.length;
+    let totalChars = 0;
+    let totalDurationMs = 0;
+    for (const item of history) {
+      totalChars += item.text.length;
+      totalDurationMs += Math.max(0, item.durationMs);
+    }
+    const typingSec = (totalChars / TYPING_CHARS_PER_MIN) * 60;
+    const speakingSec = totalDurationMs / 1000;
+    const savedSec = Math.max(0, Math.round(typingSec - speakingSec));
+    return { count, totalChars, savedSec };
+  }, [history]);
+
+  const enterKw = settings.sendEnterKeyword.trim() || "送信して";
+  const ctrlEnterKw = settings.sendCtrlEnterKeyword.trim() || "コントロール送信";
 
   const handleTestToggle = async () => {
     try {
@@ -95,7 +127,7 @@ export function HomeScreen({
             <WaveIcon size={24} />
           </div>
           <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <span style={{ fontSize: 16, fontWeight: 700 }}>
                 {isRecording
                   ? "録音中…"
@@ -110,6 +142,9 @@ export function HomeScreen({
               </span>
               {settings.realtimeMode && <span className="badge aqua">LIVE</span>}
               {settings.editModeEnabled && <span className="badge edit">EDIT</span>}
+              {settings.privacyMode && (
+                <span className="badge edit">プライバシーモード ON</span>
+              )}
             </div>
             <div style={{ fontSize: 12.5, color: "var(--text-secondary)", marginTop: 5 }}>
               現在のホットキー: <span className="kbd">{settings.hotkey}</span>
@@ -127,6 +162,37 @@ export function HomeScreen({
           {isRecording ? <StopIcon size={15} /> : <MicIcon size={15} />}
           {isRecording ? "停止して確定" : "テスト録音"}
         </button>
+      </div>
+
+      {/* Input Stats Mini-Dashboard */}
+      <div className="card">
+        <div className="card-title-row">
+          <span className="card-title">入力統計</span>
+          <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+            タイピング約 {TYPING_CHARS_PER_MIN} 文字/分 換算
+            {settings.privacyMode ? " · プライバシーモード中は集計停止" : ""}
+          </span>
+        </div>
+        <div className="grid-3">
+          <div className="stat-tile">
+            <div className="stat-label">累計回数</div>
+            <div className="stat-value">
+              {stats.count.toLocaleString()} <span style={{ fontSize: 12, fontWeight: 500, color: "var(--text-secondary)" }}>回</span>
+            </div>
+          </div>
+          <div className="stat-tile">
+            <div className="stat-label">累計入力文字数</div>
+            <div className="stat-value">
+              {stats.totalChars.toLocaleString()} <span style={{ fontSize: 12, fontWeight: 500, color: "var(--text-secondary)" }}>文字</span>
+            </div>
+          </div>
+          <div className="stat-tile">
+            <div className="stat-label">推定時短時間</div>
+            <div className="stat-value accent">
+              {formatSavedDuration(stats.savedSec)}
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Quick Controls */}
@@ -234,6 +300,31 @@ export function HomeScreen({
             </div>
           </div>
         </div>
+        {settings.voiceSendEnabled && (
+          <div
+            style={{
+              marginTop: 10,
+              padding: "8px 12px",
+              borderRadius: 9,
+              background: "var(--bg-elevated)",
+              border: "1px solid var(--border)",
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              flexWrap: "wrap",
+              fontSize: 12,
+              color: "var(--text-secondary)",
+            }}
+          >
+            <span className="badge aqua">音声送信 ON</span>
+            <span>
+              語尾に「<strong style={{ color: "var(--text-primary)" }}>{enterKw}</strong>」→{" "}
+              <span className="kbd">Enter</span> / 「
+              <strong style={{ color: "var(--text-primary)" }}>{ctrlEnterKw}</strong>」→{" "}
+              <span className="kbd">Ctrl+Enter</span>
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Test Input Pad */}

@@ -78,7 +78,13 @@ pub struct AppSettings {
     pub mute_audio_while_recording: bool,
     pub live_font_size: u32,
     pub live_box_width: u32,
+    pub live_box_height: u32,
     pub silence_threshold: f32,
+    pub launch_at_startup: bool,
+    pub privacy_mode: bool,
+    pub voice_send_enabled: bool,
+    pub send_enter_keyword: String,
+    pub send_ctrl_enter_keyword: String,
 }
 
 impl Default for AppSettings {
@@ -103,7 +109,13 @@ impl Default for AppSettings {
             mute_audio_while_recording: true,
             live_font_size: 15,
             live_box_width: 640,
+            live_box_height: 156,
             silence_threshold: 0.014,
+            launch_at_startup: false,
+            privacy_mode: false,
+            voice_send_enabled: true,
+            send_enter_keyword: "送信して".to_string(),
+            send_ctrl_enter_keyword: "コントロール送信".to_string(),
         }
     }
 }

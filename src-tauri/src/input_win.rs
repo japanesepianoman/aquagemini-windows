@@ -163,12 +163,11 @@ pub fn get_active_window_title() -> Option<String> {
 const AQUA_INJECTED_TAG: usize = 0x4151_5541; // "AQUA"
 
 #[cfg(windows)]
-fn send_ctrl_key(ch: char) {
+fn make_key_input(code: u16, up: bool) -> windows_sys::Win32::UI::Input::KeyboardAndMouse::INPUT {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL,
+        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
     };
-    let vk = ch.to_ascii_uppercase() as u16;
-    let make_key = |code: u16, up: bool| INPUT {
+    INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
             ki: KEYBDINPUT {
@@ -179,13 +178,12 @@ fn send_ctrl_key(ch: char) {
                 dwExtraInfo: AQUA_INJECTED_TAG,
             },
         },
-    };
-    let inputs = [
-        make_key(VK_CONTROL, false),
-        make_key(vk, false),
-        make_key(vk, true),
-        make_key(VK_CONTROL, true),
-    ];
+    }
+}
+
+#[cfg(windows)]
+fn send_key_inputs(inputs: &[windows_sys::Win32::UI::Input::KeyboardAndMouse::INPUT]) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT};
     unsafe {
         SendInput(
             inputs.len() as u32,
@@ -195,8 +193,55 @@ fn send_ctrl_key(ch: char) {
     }
 }
 
+#[cfg(windows)]
+fn send_ctrl_key(ch: char) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_CONTROL;
+    let vk = ch.to_ascii_uppercase() as u16;
+    let inputs = [
+        make_key_input(VK_CONTROL, false),
+        make_key_input(vk, false),
+        make_key_input(vk, true),
+        make_key_input(VK_CONTROL, true),
+    ];
+    send_key_inputs(&inputs);
+}
+
 #[cfg(not(windows))]
 fn send_ctrl_key(_ch: char) {
+    // No-op on non-Windows hosts.
+}
+
+/// Sends a synthetic Enter (`VK_RETURN`) keystroke tagged with `AQUA_INJECTED_TAG`.
+#[cfg(windows)]
+pub fn send_enter() {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
+    let inputs = [
+        make_key_input(VK_RETURN, false),
+        make_key_input(VK_RETURN, true),
+    ];
+    send_key_inputs(&inputs);
+}
+
+#[cfg(not(windows))]
+pub fn send_enter() {
+    // No-op on non-Windows hosts.
+}
+
+/// Sends a synthetic Ctrl+Enter (`VK_CONTROL` + `VK_RETURN`) keystroke tagged with `AQUA_INJECTED_TAG`.
+#[cfg(windows)]
+pub fn send_ctrl_enter() {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_CONTROL, VK_RETURN};
+    let inputs = [
+        make_key_input(VK_CONTROL, false),
+        make_key_input(VK_RETURN, false),
+        make_key_input(VK_RETURN, true),
+        make_key_input(VK_CONTROL, true),
+    ];
+    send_key_inputs(&inputs);
+}
+
+#[cfg(not(windows))]
+pub fn send_ctrl_enter() {
     // No-op on non-Windows hosts.
 }
 

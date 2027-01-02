@@ -112,6 +112,12 @@ export function SettingsScreen({
   onNotify,
 }: SettingsScreenProps) {
   const [apiKeyDraft, setApiKeyDraft] = useState(settings.apiKey);
+  const [enterKeywordDraft, setEnterKeywordDraft] = useState(
+    settings.sendEnterKeyword ?? "送信して"
+  );
+  const [ctrlEnterKeywordDraft, setCtrlEnterKeywordDraft] = useState(
+    settings.sendCtrlEnterKeyword ?? "コントロール送信"
+  );
   const [showKey, setShowKey] = useState(false);
   const [mics, setMics] = useState<string[]>([]);
   const [installing, setInstalling] = useState(false);
@@ -122,6 +128,18 @@ export function SettingsScreen({
   useEffect(() => {
     setApiKeyDraft(settings.apiKey);
   }, [settings.apiKey]);
+
+  useEffect(() => {
+    const next = settings.sendEnterKeyword ?? "送信して";
+    setEnterKeywordDraft((prev) => (prev.trim() === next.trim() ? prev : next));
+  }, [settings.sendEnterKeyword]);
+
+  useEffect(() => {
+    const next = settings.sendCtrlEnterKeyword ?? "コントロール送信";
+    setCtrlEnterKeywordDraft((prev) =>
+      prev.trim() === next.trim() ? prev : next
+    );
+  }, [settings.sendCtrlEnterKeyword]);
 
   useEffect(() => {
     api.listMicrophones().then(setMics).catch(() => {});
@@ -254,7 +272,7 @@ export function SettingsScreen({
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <span className="card-title">アップデート・更新履歴</span>
             <span className="badge">
-              現在 v{updateInfo?.currentVersion ?? "0.1.11"}
+              現在 v{updateInfo?.currentVersion ?? "0.1.12"}
             </span>
             {updateInfo?.hasUpdate && updateInfo.latestVersion && (
               <span className="badge aqua">
@@ -608,6 +626,103 @@ export function SettingsScreen({
             aria-label="Edit Mode 切替"
           />
         </div>
+
+        <div
+          className="toggle-row"
+          style={
+            settings.voiceSendEnabled
+              ? { borderBottom: "none", paddingBottom: 8 }
+              : undefined
+          }
+        >
+          <div>
+            <div className="toggle-title">音声コマンド送信（自動 Enter / Ctrl+Enter）</div>
+            <div className="toggle-sub">
+              発話の末尾に指定キーワードを話すと、その語句を取り除いて Enter または Ctrl+Enter を自動送信します（Slack / Teams / ChatGPT / Claude Code 等に便利です）。
+            </div>
+          </div>
+          <button
+            className={`switch ${settings.voiceSendEnabled ? "on" : ""}`}
+            onClick={() =>
+              onUpdateSettings({ voiceSendEnabled: !settings.voiceSendEnabled })
+            }
+            aria-label="音声コマンド送信切替"
+          />
+        </div>
+
+        {settings.voiceSendEnabled && (
+          <div
+            style={{
+              marginTop: 4,
+              padding: "11px 13px",
+              background: "var(--bg-elevated)",
+              borderRadius: 10,
+              border: "1px solid var(--border)",
+            }}
+          >
+            <div className="grid-2">
+              <div>
+                <label className="label">Enter 送信コマンド</label>
+                <input
+                  className="input"
+                  type="text"
+                  placeholder="送信して"
+                  value={enterKeywordDraft}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setEnterKeywordDraft(val);
+                    if (!(e.nativeEvent as InputEvent).isComposing) {
+                      onUpdateSettings({ sendEnterKeyword: val });
+                    }
+                  }}
+                  onCompositionEnd={(e) => {
+                    const val = e.currentTarget.value;
+                    setEnterKeywordDraft(val);
+                    onUpdateSettings({ sendEnterKeyword: val });
+                  }}
+                  onBlur={() => {
+                    const trimmed = enterKeywordDraft.trim();
+                    setEnterKeywordDraft(trimmed);
+                    if (trimmed !== settings.sendEnterKeyword) {
+                      onUpdateSettings({ sendEnterKeyword: trimmed });
+                    }
+                  }}
+                />
+              </div>
+              <div>
+                <label className="label">Ctrl+Enter 送信コマンド</label>
+                <input
+                  className="input"
+                  type="text"
+                  placeholder="コントロール送信"
+                  value={ctrlEnterKeywordDraft}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCtrlEnterKeywordDraft(val);
+                    if (!(e.nativeEvent as InputEvent).isComposing) {
+                      onUpdateSettings({ sendCtrlEnterKeyword: val });
+                    }
+                  }}
+                  onCompositionEnd={(e) => {
+                    const val = e.currentTarget.value;
+                    setCtrlEnterKeywordDraft(val);
+                    onUpdateSettings({ sendCtrlEnterKeyword: val });
+                  }}
+                  onBlur={() => {
+                    const trimmed = ctrlEnterKeywordDraft.trim();
+                    setCtrlEnterKeywordDraft(trimmed);
+                    if (trimmed !== settings.sendCtrlEnterKeyword) {
+                      onUpdateSettings({ sendCtrlEnterKeyword: trimmed });
+                    }
+                  }}
+                />
+              </div>
+            </div>
+            <p className="hint" style={{ marginTop: 8 }}>
+              例：文章の最後に「{enterKeywordDraft.trim() || "送信して"}」と話すとコマンド文字を除去して Enter、「{ctrlEnterKeywordDraft.trim() || "コントロール送信"}」と話すと Ctrl+Enter を送信します（空欄時は標準コマンド「送信して」「コントロール送信」等で動作します）。
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Microphone & Clipboard */}
@@ -707,8 +822,26 @@ export function SettingsScreen({
               }
               style={{ width: "100%", accentColor: "var(--aqua)", cursor: "pointer" }}
             />
+          </div>
+
+          <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid rgba(49, 58, 77, 0.5)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+              <label className="label" style={{ marginBottom: 0 }}>テキストボックスの最大高さ</label>
+              <span className="badge aqua">{settings.liveBoxHeight ?? 156}px</span>
+            </div>
+            <input
+              type="range"
+              min={96}
+              max={280}
+              step={12}
+              value={settings.liveBoxHeight ?? 156}
+              onChange={(e) =>
+                onUpdateSettings({ liveBoxHeight: Number(e.target.value) })
+              }
+              style={{ width: "100%", accentColor: "var(--aqua)", cursor: "pointer" }}
+            />
             <p className="hint" style={{ marginTop: 4 }}>
-              文字が増えると最大横幅・高さまで自動で広がり、上限に達すると文字サイズを縮小します。さらに長くなった場合は冒頭をフェードアウトして常に最終行を表示します。
+              文字が増えると最大横幅・高さまで自動で広がり、上限に達すると文字サイズを縮小します。さらに長くなった場合は冒頭をフェードアウトして常に最終行を表示します（プレビュー表示中にスライダーを動かすと即座に反映されます）。
             </p>
           </div>
         </div>
@@ -750,6 +883,45 @@ export function SettingsScreen({
               onUpdateSettings({ showIdleIndicator: !settings.showIdleIndicator })
             }
             aria-label="待機表示切替"
+          />
+        </div>
+      </div>
+
+      {/* General & Privacy */}
+      <div className="card">
+        <div className="card-title-row">
+          <span className="card-title">一般・プライバシー</span>
+        </div>
+
+        <div className="toggle-row">
+          <div>
+            <div className="toggle-title">Windows 起動時に自動起動</div>
+            <div className="toggle-sub">
+              Windows にサインインした際、AquaGemini を自動で起動して待機状態にします。
+            </div>
+          </div>
+          <button
+            className={`switch ${settings.launchAtStartup ? "on" : ""}`}
+            onClick={() =>
+              onUpdateSettings({ launchAtStartup: !settings.launchAtStartup })
+            }
+            aria-label="Windows 起動時に自動起動切替"
+          />
+        </div>
+
+        <div className="toggle-row">
+          <div>
+            <div className="toggle-title">プライバシーモード（履歴に保存しない）</div>
+            <div className="toggle-sub">
+              オンの間は新しい文字起こし・編集結果をローカル履歴に保存しません。既存の履歴は削除されません。
+            </div>
+          </div>
+          <button
+            className={`switch ${settings.privacyMode ? "on" : ""}`}
+            onClick={() =>
+              onUpdateSettings({ privacyMode: !settings.privacyMode })
+            }
+            aria-label="プライバシーモード切替"
           />
         </div>
       </div>

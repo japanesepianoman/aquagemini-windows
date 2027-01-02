@@ -3,24 +3,34 @@ mod audio_mute;
 mod gemini;
 mod input_win;
 mod sound;
+mod startup;
 mod state;
 mod storage;
 mod tray;
 mod updater;
+mod voice_cmd;
 
 use input_win::{install_global_hotkey, update_global_hotkey_config, HotkeyEvent};
 use state::{
-    cancel_dictation, emit_snapshot, hide_overlay_if_idle, position_overlay_window,
-    show_overlay, start_dictation, stop_and_transcribe, AppState, OverlaySnapshot,
+    cancel_dictation, compute_monitor_safe_width, emit_snapshot, hide_overlay_if_idle,
+    show_overlay, start_dictation, stop_and_transcribe, sync_overlay_appearance, AppState,
+    OverlaySnapshot,
 };
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use storage::{sanitize_vocabulary, AppSettings, ReplacementRule, TranscriptionHistoryItem};
-use tauri::{AppHandle, State, WindowEvent};
+use tauri::{AppHandle, Manager, State, WindowEvent};
 use uuid::Uuid;
+
+static PREVIEW_GEN: AtomicU64 = AtomicU64::new(0);
 
 #[tauri::command]
 fn get_settings(state: State<'_, Arc<AppState>>) -> AppSettings {
-    state.settings()
+    let mut settings = state.settings();
+    if cfg!(windows) {
+        settings.launch_at_startup = startup::is_launch_at_startup_enabled();
+    }
+    settings
 }
 
 #[tauri::command]
@@ -33,10 +43,17 @@ fn save_settings(
     sanitized.api_key = sanitized.api_key.trim().to_string();
     sanitized.language_code = sanitized.language_code.trim().to_string();
     sanitized.custom_vocabulary = sanitize_vocabulary(sanitized.custom_vocabulary);
+    sanitized.live_font_size = sanitized.live_font_size.clamp(12, 28);
+    sanitized.live_box_width = sanitized.live_box_width.clamp(360, 920);
+    sanitized.live_box_height = sanitized.live_box_height.clamp(96, 280);
+    sanitized.send_enter_keyword = sanitized.send_enter_keyword.trim().to_string();
+    sanitized.send_ctrl_enter_keyword = sanitized.send_ctrl_enter_keyword.trim().to_string();
 
     let updated = state.update_data(|d| {
         d.settings = sanitized.clone();
     })?;
+
+    let _ = startup::set_launch_at_startup(updated.settings.launch_at_startup);
 
     update_global_hotkey_config(
         &updated.settings.hotkey,
@@ -44,7 +61,7 @@ fn save_settings(
         updated.settings.double_tap_handsfree,
     );
 
-    position_overlay_window(&app, updated.settings.overlay_position);
+    sync_overlay_appearance(&app);
     if updated.settings.show_idle_indicator {
         show_overlay(&app, &updated.settings);
     } else {
@@ -174,7 +191,11 @@ fn copy_text(text: String) {
 
 #[tauri::command]
 fn preview_overlay(app: AppHandle, state: State<'_, Arc<AppState>>) {
+    if state.is_recording_active() {
+        return;
+    }
     let settings = state.settings();
+    let preview_id = PREVIEW_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let snap = OverlaySnapshot {
         phase: state::DictationPhase::Recording,
         is_edit_mode: false,
@@ -188,13 +209,24 @@ fn preview_overlay(app: AppHandle, state: State<'_, Arc<AppState>>) {
         target_app: None,
         live_font_size: settings.live_font_size.clamp(12, 28),
         live_box_width: settings.live_box_width.clamp(360, 920),
+        live_box_height: settings.live_box_height.clamp(96, 280),
+        max_overlay_width: compute_monitor_safe_width(&app),
     };
+    state.set_snapshot(snap.clone());
     emit_snapshot(&app, &snap);
     show_overlay(&app, &settings);
     let app_clone = app.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_millis(2_400)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(4_000)).await;
+        if PREVIEW_GEN.load(Ordering::SeqCst) != preview_id {
+            return;
+        }
+        let st = app_clone.state::<Arc<AppState>>();
+        if st.is_recording_active() || st.snapshot().status_message != "オーバーレイ表示テスト" {
+            return;
+        }
         let idle = OverlaySnapshot::default();
+        st.set_snapshot(idle.clone());
         emit_snapshot(&app_clone, &idle);
         hide_overlay_if_idle(&app_clone);
     });
@@ -237,6 +269,10 @@ pub fn run() {
         .setup(move |app| {
             let handle = app.handle().clone();
             tray::setup_tray(&handle)?;
+
+            if initial_settings.launch_at_startup {
+                let _ = startup::set_launch_at_startup(true);
+            }
 
             let hk_handle = handle.clone();
             install_global_hotkey(

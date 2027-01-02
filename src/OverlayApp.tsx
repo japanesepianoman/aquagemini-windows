@@ -16,18 +16,28 @@ const INITIAL_SNAPSHOT: OverlaySnapshot = {
   targetApp: null,
   liveFontSize: 15,
   liveBoxWidth: 640,
+  liveBoxHeight: 156,
+  maxOverlayWidth: 920,
 };
 
 const BAR_WEIGHTS = [0.45, 0.78, 1.0, 0.72, 0.42];
-const MAX_CAPTION_HEIGHT = 156;
 
 export function OverlayApp() {
   const [snap, setSnap] = useState<OverlaySnapshot>(INITIAL_SNAPSHOT);
   const [level, setLevel] = useState(0);
   const captionRef = useRef<HTMLDivElement>(null);
+  const sessionFloorFontRef = useRef<number | null>(null);
+  const lastCaptionRef = useRef<{ finalText: string; interimText: string }>({
+    finalText: "",
+    interimText: "",
+  });
 
   const baseFontSize = Math.min(28, Math.max(12, snap.liveFontSize || 15));
-  const maxBoxWidth = Math.min(920, Math.max(360, snap.liveBoxWidth || 640));
+  const maxBoxHeight = Math.min(280, Math.max(96, snap.liveBoxHeight || 156));
+  const safeMonitorMax = Math.min(920, Math.max(320, snap.maxOverlayWidth || 920));
+  const maxBoxWidth = Math.min(safeMonitorMax, Math.max(320, snap.liveBoxWidth || 640));
+
+  const prevLayoutRef = useRef({ baseFontSize, maxBoxWidth, maxBoxHeight });
 
   const [effectiveFontSize, setEffectiveFontSize] = useState(baseFontSize);
   const [isOverflowing, setIsOverflowing] = useState(false);
@@ -37,13 +47,18 @@ export function OverlayApp() {
     let unState: (() => void) | undefined;
     let unLevel: (() => void) | undefined;
 
-    api.getOverlaySnapshot().then(setSnap).catch(() => {});
-    api.onState((s) => {
-      setSnap(s);
-      if (s.phase !== "RECORDING") {
-        setLevel(0);
-      }
-    }).then((fn) => (unState = fn));
+    api
+      .getOverlaySnapshot()
+      .then((s) => setSnap({ ...INITIAL_SNAPSHOT, ...s }))
+      .catch(() => {});
+    api
+      .onState((s) => {
+        setSnap({ ...INITIAL_SNAPSHOT, ...s });
+        if (s.phase !== "RECORDING") {
+          setLevel(0);
+        }
+      })
+      .then((fn) => (unState = fn));
     api.onLevel((lvl) => setLevel(lvl)).then((fn) => (unLevel = fn));
 
     return () => {
@@ -58,32 +73,60 @@ export function OverlayApp() {
     snap.isLive &&
     (snap.previewFinal.length > 0 || snap.previewInterim.length > 0);
 
-  // Auto-grow up to maxBoxWidth & MAX_CAPTION_HEIGHT, then shrink font size down to
-  // ~72% of baseFontSize (min 11px). If text still overflows, fade out the top edge
-  // and keep the newest line pinned at the bottom without showing a scrollbar.
+  if (showCaption) {
+    lastCaptionRef.current = {
+      finalText: snap.previewFinal,
+      interimText: snap.previewInterim,
+    };
+  }
+
+  // Auto-grow up to maxBoxWidth & maxBoxHeight, then monotonically shrink font size
+  // down to ~72% of baseFontSize (min 11px) within a recording session so interim
+  // flickers never bounce the font size back up. Slider adjustments reset the floor
+  // immediately so preview changes apply both upward and downward.
   useLayoutEffect(() => {
+    const layoutChanged =
+      prevLayoutRef.current.baseFontSize !== baseFontSize ||
+      prevLayoutRef.current.maxBoxWidth !== maxBoxWidth ||
+      prevLayoutRef.current.maxBoxHeight !== maxBoxHeight;
+    if (layoutChanged) {
+      prevLayoutRef.current = { baseFontSize, maxBoxWidth, maxBoxHeight };
+      sessionFloorFontRef.current = null;
+    }
+
+    if (snap.phase !== "RECORDING") {
+      sessionFloorFontRef.current = null;
+    }
+
     const el = captionRef.current;
     if (!showCaption || !el) {
-      setEffectiveFontSize(baseFontSize);
-      setIsOverflowing(false);
+      if (snap.phase === "IDLE" || layoutChanged) {
+        setEffectiveFontSize(baseFontSize);
+        setIsOverflowing(false);
+      }
       return;
     }
 
     const minFontSize = Math.max(11, Math.round(baseFontSize * 0.72));
-    let chosen = baseFontSize;
+    const startSize = Math.max(
+      minFontSize,
+      Math.min(baseFontSize, sessionFloorFontRef.current ?? baseFontSize)
+    );
+    let chosen = startSize;
 
-    // Measure synchronously starting from baseFontSize downward.
-    for (let size = baseFontSize; size >= minFontSize; size -= 1) {
+    // Measure synchronously starting from the session floor (or baseFontSize) downward.
+    for (let size = startSize; size >= minFontSize; size -= 1) {
       el.style.fontSize = `${size}px`;
-      if (el.scrollHeight <= MAX_CAPTION_HEIGHT + 1) {
+      if (el.scrollHeight <= maxBoxHeight + 1) {
         chosen = size;
         break;
       }
       chosen = size;
     }
 
+    sessionFloorFontRef.current = chosen;
     el.style.fontSize = `${chosen}px`;
-    const overflowing = el.scrollHeight > MAX_CAPTION_HEIGHT + 1;
+    const overflowing = el.scrollHeight > maxBoxHeight + 1;
 
     setEffectiveFontSize(chosen);
     setIsOverflowing(overflowing);
@@ -93,7 +136,15 @@ export function OverlayApp() {
     } else {
       el.scrollTop = 0;
     }
-  }, [showCaption, snap.previewFinal, snap.previewInterim, baseFontSize, maxBoxWidth]);
+  }, [
+    showCaption,
+    snap.phase,
+    snap.previewFinal,
+    snap.previewInterim,
+    baseFontSize,
+    maxBoxWidth,
+    maxBoxHeight,
+  ]);
 
   const pillClasses = [
     "overlay-pill",
@@ -106,22 +157,29 @@ export function OverlayApp() {
     .filter(Boolean)
     .join(" ");
 
+  const displayedFinal = showCaption
+    ? snap.previewFinal
+    : lastCaptionRef.current.finalText;
+  const displayedInterim = showCaption
+    ? snap.previewInterim
+    : lastCaptionRef.current.interimText;
+
   return (
     <div className="overlay-root">
-      {showCaption && (
-        <div
-          className={`overlay-caption ${isOverflowing ? "overflowing" : ""}`}
-          ref={captionRef}
-          style={{
-            fontSize: `${effectiveFontSize}px`,
-            maxWidth: `${maxBoxWidth}px`,
-            maxHeight: `${MAX_CAPTION_HEIGHT}px`,
-          }}
-        >
-          <span>{snap.previewFinal}</span>
-          <span className="interim">{snap.previewInterim}</span>
-        </div>
-      )}
+      <div
+        className={`overlay-caption ${isOverflowing ? "overflowing" : ""}`}
+        hidden={!showCaption}
+        aria-hidden={!showCaption}
+        ref={captionRef}
+        style={{
+          fontSize: `${effectiveFontSize}px`,
+          maxWidth: `${maxBoxWidth}px`,
+          maxHeight: `${maxBoxHeight}px`,
+        }}
+      >
+        <span>{displayedFinal}</span>
+        <span className="interim">{displayedInterim}</span>
+      </div>
 
       <div className={pillClasses}>
         {snap.phase === "IDLE" && (

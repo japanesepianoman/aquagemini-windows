@@ -41,7 +41,13 @@ export interface AppSettings {
   muteAudioWhileRecording: boolean;
   liveFontSize: number;
   liveBoxWidth: number;
+  liveBoxHeight: number;
   silenceThreshold: number;
+  launchAtStartup: boolean;
+  privacyMode: boolean;
+  voiceSendEnabled: boolean;
+  sendEnterKeyword: string;
+  sendCtrlEnterKeyword: string;
 }
 
 export interface OverlaySnapshot {
@@ -57,6 +63,8 @@ export interface OverlaySnapshot {
   targetApp: string | null;
   liveFontSize: number;
   liveBoxWidth: number;
+  liveBoxHeight: number;
+  maxOverlayWidth: number;
 }
 
 export interface TranscriptEventPayload {

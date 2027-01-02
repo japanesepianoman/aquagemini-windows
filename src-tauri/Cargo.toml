@@ -1,6 +1,6 @@
 [package]
 name = "aquagemini-windows"
-version = "0.1.11"
+version = "0.1.12"
 description = "AquaVoice-style AI voice dictation & inline editing desktop app for Windows, powered by Gemini Transcribe 1."
 authors = ["japanesepianoman"]
 edition = "2021"
@@ -31,7 +31,9 @@ directories = "5"
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
   "Win32_Media_Audio",
+  "Win32_Security",
   "Win32_System_DataExchange",
+  "Win32_System_Registry",
   "Win32_UI_WindowsAndMessaging",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_System_LibraryLoader",
